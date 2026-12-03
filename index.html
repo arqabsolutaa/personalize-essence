@@ -3940,6 +3940,7 @@ try { aplicarTema(JSON.parse(localStorage.getItem(TEMA_KEY) || 'null')); } catch
     <div class="page-header-left"><h1>Pagamento de Instalações</h1><p>Quanto pagar a cada instalador, calculado pelas paredes revestidas</p></div>
     <div class="header-actions">
       <button class="btn btn-secondary" onclick="ctrlCarregar(true)" title="Puxar de novo o que está na planilha">↻ Atualizar</button>
+      <button class="btn btn-secondary" id="btn-ctrl-pdf" onclick="ctrlExportarPDF()" title="Exporta em PDF o que está na lista (respeita a busca e o filtro)">Exportar PDF</button>
       <button class="btn btn-secondary" onclick="ctrlAbrirValores()">Tabela de valores</button>
       <button class="btn btn-primary" onclick="ctrlAbrirInstalacao()">+ Nova instalação</button>
     </div>
@@ -7011,12 +7012,10 @@ function ctrlRenderVisao() {
     <div class="table-wrap"><table><thead><tr><th>Apto</th><th>Pessoas</th><th style="text-align:right">Combinado</th><th style="text-align:right">Pago</th><th style="text-align:right">Falta</th><th>Status</th></tr></thead><tbody>${linhasAp}</tbody></table></div>`;
 }
 
-function ctrlRenderLista() {
-  const el = document.getElementById('ctrl-lista'); if (!el) return;
+function _ctrlFiltradas() {
   const q = (document.getElementById('ctrl-busca')?.value || '').toLowerCase().trim();
   const f = document.getElementById('ctrl-filtro')?.value || '';
-  let lista = ctrl.instalacao.slice().sort((a, b) => Number(a.apto) - Number(b.apto));
-  lista = lista.filter(i => {
+  return ctrl.instalacao.slice().sort((a, b) => Number(a.apto) - Number(b.apto)).filter(i => {
     const arq = _cBool(i.arquivado);
     if (f === 'arquivado') return arq; if (arq) return false;
     const r = ctrlResumo(i);
@@ -7024,6 +7023,10 @@ function ctrlRenderLista() {
     if (q && !(String(i.apto) + ' ' + (i.cliente || '') + ' ' + r.pessoas.join(' ')).toLowerCase().includes(q)) return false;
     return true;
   });
+}
+function ctrlRenderLista() {
+  const el = document.getElementById('ctrl-lista'); if (!el) return;
+  const lista = _ctrlFiltradas();
   if (!lista.length) { el.innerHTML = '<div class="empty-state"><strong>Nenhuma instalação por aqui</strong><p>Clique em "+ Nova instalação" para lançar.</p></div>'; return; }
   el.innerHTML = lista.map(i => {
     const r = ctrlResumo(i), arq = _cBool(i.arquivado);
@@ -7042,6 +7045,84 @@ function ctrlRenderLista() {
         <span>${i.previsao ? 'Previsão: <b style="color:var(--text)">' + _cEsc(i.previsao) + '</b>' : ''}${i.obs ? ' · ' + _cEsc(i.obs) : ''}</span>
         <span>${multi && r.porPessoa.filter(p => p.falta > 0.005).length > 1 ? `<button class="btn btn-secondary" style="font-size:11px;padding:4px 10px" onclick="cbBaixaTodos('${i.id}')">Dar baixa em todos</button> ` : ''}<button class="btn btn-secondary" style="font-size:11px;padding:4px 10px" onclick="ctrlAbrirInstalacao('${i.id}')">Editar</button> <button class="btn btn-secondary" style="font-size:11px;padding:4px 10px" onclick="ctrlArquivar('${i.id}',${arq ? 'false' : 'true'})">${arq ? 'Desarquivar' : 'Arquivar'}</button> <button class="btn btn-danger" style="font-size:11px;padding:4px 10px" onclick="ctrlExcluir('${i.id}')">Excluir</button></span></div></div>`;
   }).join('');
+}
+
+async function ctrlExportarPDF() {
+  const b = document.getElementById('btn-ctrl-pdf'); if (b) { b.disabled = true; b.textContent = 'Gerando…'; }
+  try {
+    const J = getJsPDF(); if (!J) throw new Error('Biblioteca de PDF não carregou');
+    const lista = _ctrlFiltradas();
+    if (!lista.length) throw new Error('Não há instalações na lista para exportar');
+    const fmt = v => 'R$ ' + v.toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2});
+    const m2f = v => v.toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2});
+    const dd = d => String(d.getDate()).padStart(2,'0') + '/' + String(d.getMonth()+1).padStart(2,'0') + '/' + d.getFullYear();
+    const filtroTxt = { '': 'Todas as instalações ativas', apagar: 'Somente: a pagar', parcial: 'Somente: pagamento parcial', pago: 'Somente: pagas', arquivado: 'Somente: arquivadas' }[document.getElementById('ctrl-filtro')?.value || ''] || '';
+    const busca = (document.getElementById('ctrl-busca')?.value || '').trim();
+    const res = lista.map(i => ({ i, r: ctrlResumo(i) }));
+    const tot = res.reduce((a, x) => a + x.r.total, 0), pago = res.reduce((a, x) => a + x.r.pago, 0), falta = res.reduce((a, x) => a + x.r.falta, 0), m2 = res.reduce((a, x) => a + x.r.m2, 0);
+
+    const doc = new J({ unit: 'mm', format: 'a4' });
+    const W = 210, ml = 14, mr = 14, TX = [28,26,21], CZ = [120,118,112], VM = [168,50,40], VD = [46,125,63], LN = [215,212,205];
+    let y = 0;
+    const cab = () => {
+      doc.setFillColor(17,17,17); doc.rect(0,0,W,16,'F'); doc.setTextColor(238,240,228); doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.text('ABSOLUTA', ml, 10.5, { charSpace: 1.5 });
+      doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.text('Pagamento de instalações · Essence Residence', W - mr, 10.5, { align: 'right' }); y = 26; };
+    const nova = h => { if (y + h > 284) { doc.addPage(); cab(); } };
+    const cabTab = () => { doc.setFont('helvetica','bold'); doc.setFontSize(7.5); doc.setTextColor(...CZ);
+      doc.text('APTO', ml, y); doc.text('CLIENTE / INSTALADOR', ml + 14, y); doc.text('M²', ml + 98, y, { align: 'right' });
+      doc.text('COMBINADO', ml + 124, y, { align: 'right' }); doc.text('PAGO', ml + 152, y, { align: 'right' }); doc.text('FALTA', W - mr, y, { align: 'right' });
+      y += 2; doc.setDrawColor(...LN); doc.setLineWidth(0.3); doc.line(ml, y, W - mr, y); y += 5; };
+
+    cab();
+    doc.setFont('helvetica','bold'); doc.setFontSize(17); doc.setTextColor(...TX); doc.text('Pagamento dos instaladores', ml, y); y += 6;
+    doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.setTextColor(...CZ);
+    doc.text('Posição em ' + dd(new Date()) + ' · ' + filtroTxt + (busca ? ' · busca: "' + busca + '"' : ''), ml, y); y += 9;
+    doc.setFillColor(247,246,242); doc.setDrawColor(...LN); doc.roundedRect(ml, y, W - ml - mr, 17, 2, 2, 'FD');
+    const box = (x, l, v, c) => { doc.setFont('helvetica','normal'); doc.setFontSize(7.5); doc.setTextColor(...CZ); doc.text(l, x, y + 6.5); doc.setFont('helvetica','bold'); doc.setFontSize(12); doc.setTextColor(...c); doc.text(v, x, y + 13); };
+    box(ml + 5, 'COMBINADO (' + res.length + ' aptos · ' + m2f(m2) + ' m²)', fmt(tot), TX); box(ml + 82, 'JÁ PAGO', fmt(pago), VD); box(ml + 128, 'FALTA PAGAR', fmt(falta), falta > 0.005 ? VM : TX);
+    y += 26;
+
+    // por pessoa
+    const pes = {};
+    res.forEach(x => x.r.porPessoa.forEach(p => { const o = pes[p.nome] = pes[p.nome] || { nome: p.nome, aptos: [], devido: 0, pago: 0, falta: 0 }; if (p.falta > 0.005) o.aptos.push(x.i.apto); o.devido += p.devido; o.pago += p.pago; o.falta += p.falta; }));
+    const pessoas = Object.values(pes).sort((a, b) => b.falta - a.falta || a.nome.localeCompare(b.nome));
+    if (pessoas.length) {
+      doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(...TX); doc.text('Quanto falta pagar a cada pessoa', ml, y); y += 6;
+      doc.setFont('helvetica','bold'); doc.setFontSize(7.5); doc.setTextColor(...CZ);
+      doc.text('PESSOA', ml, y); doc.text('COMBINADO', ml + 124, y, { align: 'right' }); doc.text('PAGO', ml + 152, y, { align: 'right' }); doc.text('FALTA', W - mr, y, { align: 'right' });
+      y += 2; doc.setDrawColor(...LN); doc.setLineWidth(0.3); doc.line(ml, y, W - mr, y); y += 5;
+      pessoas.forEach(o => { nova(11);
+        doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(...TX); doc.text(doc.splitTextToSize(o.nome, 60)[0], ml, y);
+        doc.setFont('helvetica','normal'); doc.text(fmt(o.devido), ml + 124, y, { align: 'right' }); doc.setTextColor(...VD); doc.text(fmt(o.pago), ml + 152, y, { align: 'right' });
+        doc.setFont('helvetica','bold'); doc.setTextColor(...(o.falta > 0.005 ? VM : CZ)); doc.text(fmt(o.falta), W - mr, y, { align: 'right' });
+        if (o.aptos.length) { y += 4; doc.setFont('helvetica','normal'); doc.setFontSize(7.5); doc.setTextColor(...CZ); doc.text(doc.splitTextToSize('Aptos pendentes: ' + o.aptos.join(', '), 170), ml, y); }
+        y += 2.5; doc.setDrawColor(235,233,227); doc.line(ml, y, W - mr, y); y += 5; });
+      y += 4;
+    }
+
+    // por apartamento
+    nova(30); doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(...TX); doc.text('Por apartamento', ml, y); y += 6; cabTab();
+    res.forEach(({ i, r }) => {
+      const walls = r.itens.length ? Object.entries(r.itens.reduce((a, it) => { const k = (it.rev_nome || '?') + (it.rev_id === '__ext' ? ' (externo)' : '') + (it.tamanho ? ' ' + it.tamanho : ''); a[k] = (a[k] || 0) + _cNum(it.m2); return a; }, {})).map(([k, v]) => k + ': ' + m2f(v) + ' m²').join(' · ') : '';
+      const wl = walls ? doc.splitTextToSize(walls, 176) : [];
+      const prev = i.previsao ? 'Previsão de pagamento: ' + i.previsao : '';
+      nova(10 + wl.length * 3.6 + (prev ? 4 : 0) + 4);
+      doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(...TX); doc.text(String(i.apto), ml, y);
+      doc.setFont('helvetica','normal'); doc.text(doc.splitTextToSize(String(i.cliente || '—'), 50)[0], ml + 14, y);
+      doc.text(m2f(r.m2), ml + 98, y, { align: 'right' }); doc.text(fmt(r.total), ml + 124, y, { align: 'right' });
+      doc.setTextColor(...VD); doc.text(fmt(r.pago), ml + 152, y, { align: 'right' });
+      doc.setFont('helvetica','bold'); doc.setTextColor(...(r.falta > 0.005 ? VM : CZ)); doc.text(r.status === 'pago' ? 'Pago' : fmt(r.falta), W - mr, y, { align: 'right' });
+      y += 4; doc.setFont('helvetica','normal'); doc.setFontSize(7.5); doc.setTextColor(...CZ);
+      doc.text(doc.splitTextToSize('Instalador: ' + (r.pessoas.join(', ') || '—') + (r.pessoas.length > 1 ? ' (' + fmt(r.cota) + ' cada)' : ''), 176), ml + 14, y);
+      if (wl.length) { y += 3.6; doc.text(wl, ml + 14, y); y += (wl.length - 1) * 3.6; }
+      if (prev) { y += 3.6; doc.text(prev, ml + 14, y); }
+      y += 2.5; doc.setDrawColor(235,233,227); doc.line(ml, y, W - mr, y); y += 5;
+    });
+    const n = doc.getNumberOfPages(); for (let k = 1; k <= n; k++) { doc.setPage(k); doc.setFont('helvetica','normal'); doc.setFontSize(7); doc.setTextColor(...CZ); doc.text('Absoluta Construtora e Incorporadora · Essence Residence · Pág. ' + k + ' / ' + n, W / 2, 291, { align: 'center' }); }
+    doc.save('Pagamento_Instaladores_' + dd(new Date()).replace(/\//g,'-') + '.pdf');
+    showToast('PDF gerado!', 'success');
+  } catch(e) { showToast('Erro ao gerar PDF: ' + e.message, 'error'); }
+  if (b) { b.disabled = false; b.textContent = 'Exportar PDF'; }
 }
 
 async function ctrlArquivar(id, arq) { try { await apiPost('saveCtrlInst', { tipo: 'instalacao', registro: { id, arquivado: String(arq) } }); await ctrlCarregar(); } catch (e) { showToast('Erro: ' + e.message, 'error'); } }
@@ -15999,12 +16080,15 @@ async function gerarPDFInstalacoesApto(ap) {
     const ordenados = [...itens].sort((a,b) => String(b.criado_em||'').localeCompare(String(a.criado_em||'')));
     let alt = false;
     ordenados.forEach(i => {
-      const alturaLinha = i.obs ? 22 : 18;
+      const _rv = (dadosRevestimentos||[]).find(r => (i.codigo_rev && (String(r.id) === String(i.codigo_rev) || String(r.codigo) === String(i.codigo_rev))) || String(r.nome) === String(i.revestimento));
+      const tamPiso = _rv && _rv.tamanho ? String(_rv.tamanho) : '';
+      const alturaLinha = (i.obs ? 24 : 18);
       if (y + alturaLinha > 265) { doc.addPage(); y = 15; }
       doc.setFillColor(...(alt ? [245,244,240] : [255,255,255])); doc.rect(0, y, 210, alturaLinha, 'F');
       doc.setFillColor(...CORES.secundaria); doc.rect(0, y, 2.5, alturaLinha, 'F');
       doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(...CORES.preto);
-      doc.text(String(i.revestimento||'—'), 8, y+9);
+      doc.text(doc.splitTextToSize(String(i.revestimento||'—'), 80)[0], 8, y+8);
+      if (tamPiso) { doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor(...CORES.cinza); doc.text('Piso ' + tamPiso, 8, y+13.5); }
       doc.setFont('helvetica','normal'); doc.setFontSize(8.5); doc.setTextColor(...CORES.texto);
       doc.text(formatarDataDisplay(i.data_fab)||'—', 95, y+9);
       doc.text(String(i.qtd_caixas_usadas||'0'), 135, y+9);
@@ -16012,7 +16096,7 @@ async function gerarPDFInstalacoesApto(ap) {
       doc.text(formatarDataDisplay(i.data_inst)||'—', 202, y+9, {align:'right'});
       if (i.obs) {
         doc.setFontSize(7.5); doc.setTextColor(...CORES.cinza);
-        doc.text('Obs: ' + i.obs, 8, y+17);
+        doc.text('Obs: ' + i.obs, 8, y+20);
       }
       doc.setDrawColor(...CORES.cinzaClaro); doc.setLineWidth(0.2);
       doc.line(0, y+alturaLinha, 210, y+alturaLinha);
