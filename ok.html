@@ -345,6 +345,8 @@ async function assinar() {
   termo.obs_geral = document.getElementById('obs-geral').value;
   const r = resumoStatus();
   if (r.falta) return falha('Falta marcar ' + r.falta + ' item(ns) como OK ou Ressalva.');
+  const semFoto = fotoObrig() && termo.itens.find(i => !(i.fotos || []).length);
+  if (semFoto) { irParaItem(semFoto.id); return falha('No item "' + semFoto.texto + '", tire a foto das tomadas.'); }
   const semObs = termo.itens.find(i => i.status === 'ressalva' && !String(i.obs || '').trim() && !(i.fotos || []).length);
   if (semObs) { irParaItem(semObs.id); return falha('No item "' + semObs.texto + '", escreva o que aconteceu ou tire uma foto.'); }
   const nc = document.getElementById('nome-cliente').value.trim(), na = document.getElementById('nome-arquiteto').value.trim();
@@ -403,16 +405,19 @@ async function baixarPdf() {
     for (let i = 0; i < termo.itens.length; i++) {
       const it = termo.itens[i];
       const linhas = doc.splitTextToSize((i + 1) + '. ' + it.texto, 150), obs = it.obs ? doc.splitTextToSize('Obs.: ' + it.obs, 176) : [];
-      const fotos = (it.fotos || []).slice(0, 4);
-      novaPag(10 + linhas.length * 5 + obs.length * 4.5 + (fotos.length ? 32 : 0));
+      const fotos = (it.fotos || []).slice(0, 12), nFl = Math.ceil(fotos.length / 4);
+      novaPag(10 + linhas.length * 5 + obs.length * 4.5 + (fotos.length ? Math.min(nFl, 1) * 32 : 0));
       doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(28, 26, 21); doc.text(linhas, 12, y);
       const ok = it.status === 'ok'; doc.setFontSize(9);
       doc.setTextColor(ok ? 46 : 178, ok ? 125 : 106, ok ? 63 : 0); doc.text(ok ? 'SIM' : 'NÃO', W - 12, y, { align: 'right' });
       y += linhas.length * 5;
       if (obs.length) { doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(90, 86, 72); doc.text(obs, 12, y); y += obs.length * 4.5; }
       if (fotos.length) {
-        let x = 12;
-        for (const id of fotos) { const d = await imgParaDataUrl(fotoUrl(id, 400)); if (d) { try { doc.addImage(d, 'JPEG', x, y + 1, 36, 28); } catch (e) {} } x += 40; }
+        let x = 12, c = 0;
+        for (const id of fotos) {
+          if (c === 4) { c = 0; x = 12; y += 31; novaPag(32); }
+          const d = await imgParaDataUrl(fotoUrl(id, 400)); if (d) { try { doc.addImage(d, 'JPEG', x, y + 1, 36, 28); } catch (e) {} } x += 40; c++;
+        }
         y += 31;
       }
       y += 3; doc.setDrawColor(228, 223, 208); doc.line(12, y, W - 12, y); y += 6;
@@ -671,13 +676,14 @@ function renderWizard() {
   desenhar();
 }
 function irParaItem(id) { const k = passos.findIndex(q => q.t === 'item' && termo.itens[q.i].id === id); if (k >= 0) { passo = k; desenhar(); } }
-function respondido(it) { return it.status === 'ok' || (it.status === 'ressalva' && (String(it.obs || '').trim() || (it.fotos || []).length > 0)); }
+function fotoObrig() { return termo.categoria !== 'prestador' && /fia[cç][aã]o/i.test(termo.modulo || ''); }
+function respondido(it) { if (fotoObrig() && it.status && !(it.fotos || []).length) return false; return it.status === 'ok' || (it.status === 'ressalva' && (String(it.obs || '').trim() || (it.fotos || []).length > 0)); }
 function fotosHtml(it) { return (it.fotos || []).map(id => `<a href="${fotoLink(id)}" target="_blank" rel="noopener"><img src="${fotoUrl(id, 300)}" alt="Foto"></a>`).join(''); }
 // parte de baixo da pergunta: aparece quando a resposta é "Não" (ou se a pessoa quiser acrescentar algo ao "Sim")
-function semExtras() { return termo.categoria !== 'prestador' && termo.modulo === 'Revestimentos'; }
+function semExtras() { return !fotoObrig() && termo.categoria !== 'prestador' && termo.modulo === 'Revestimentos'; }
 function extraHtml(it) {
   if (semExtras() && it.status !== 'ressalva') return '';
-  const aberto = it.status === 'ressalva' || window._extraAberto === it.id || String(it.obs || '').trim() || (it.fotos || []).length;
+  const aberto = fotoObrig() || it.status === 'ressalva' || window._extraAberto === it.id || String(it.obs || '').trim() || (it.fotos || []).length;
   if (it.status === 'ok' && !aberto) return `<button class="extra-add" onclick="window._extraAberto='${it.id}';document.getElementById('extra-${it.id}').innerHTML=extraHtml(termo.itens.find(x=>x.id==='${it.id}'))">＋ Adicionar foto ou comentário</button>`;
   if (!it.status) return '';
   return `${it.status === 'ressalva' ? '<div class="dica-nao">Conte o que está diferente do esperado: tire uma <strong>foto</strong> e/ou escreva uma <strong>observação</strong>. Assim a gente resolve.</div>' : ''}
@@ -754,7 +760,7 @@ function desenhar() {
 function atualizarNav() {
   const q = passos[passo], b = document.getElementById('btn-prox'); if (!b || q.t !== 'item') return;
   const it = termo.itens[q.i]; b.disabled = !respondido(it);
-  const e = document.getElementById('erro-passo'); if (e) e.textContent = !it.status ? '' : (it.status === 'ressalva' && !respondido(it) ? 'Escreva uma observação ou tire uma foto para continuar.' : '');
+  const e = document.getElementById('erro-passo'); if (e) e.textContent = !it.status ? '' : (it.status === 'ressalva' && !respondido(it) ? 'Escreva uma observação ou tire uma foto para continuar.' : (fotoObrig() && !respondido(it) ? 'Tire a foto da tomada/ponto para continuar.' : ''));
 }
 function avancar() { if (passo < passos.length - 1) { passo++; desenhar(); } }
 function voltar() { if (passo > 0) { passo--; desenhar(); } }
