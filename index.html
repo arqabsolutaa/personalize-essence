@@ -7134,89 +7134,150 @@ async function ctrlExportarPDF(modo) {
     const m2f = v => v.toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2});
     const dd = d => String(d.getDate()).padStart(2,'0') + '/' + String(d.getMonth()+1).padStart(2,'0') + '/' + d.getFullYear();
     const busca = (document.getElementById('ctrl-busca')?.value || '').toLowerCase().trim();
-    const res = ctrl.instalacao.filter(i => !_cBool(i.arquivado)).sort((a, b) => Number(a.apto) - Number(b.apto))
+    const res = ctrl.instalacao.filter(i => !_cBool(i.arquivado)).sort((a, b) => (Number(a.apto) - Number(b.apto)) || ((_ctrlEhAditivo(a) ? 1 : 0) - (_ctrlEhAditivo(b) ? 1 : 0)))
       .map(i => ({ i, r: ctrlResumo(i) }))
       .filter(x => !busca || (String(x.i.apto) + ' ' + (x.i.cliente || '') + ' ' + x.r.pessoas.join(' ')).toLowerCase().includes(busca));
 
+    // ---- visual neutro (preto, branco e cinza)
     const doc = new J({ unit: 'mm', format: 'a4' });
-    const W = 210, ml = 14, mr = 14, TX = [28,26,21], CZ = [120,118,112], VM = [168,50,40], VD = [46,125,63], LN = [215,212,205];
-    const COR = ehPago ? VD : VM;
+    const W = 210, ml = 16, mr = 16, CW = W - ml - mr;
+    const INK = [31,36,33], G1 = [107,107,102], G2 = [150,150,145], G3 = [185,185,179], LN = [226,226,222], BG = [244,244,241];
+    const tom = k => { const t = [INK, [90,90,86], [128,128,123], [165,165,160], [198,198,192], [220,220,214]]; return t[Math.min(k, t.length - 1)]; };
     let y = 0;
-    const cab = () => {
-      doc.setFillColor(17,17,17); doc.rect(0,0,W,16,'F'); doc.setTextColor(238,240,228); doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.text('ABSOLUTA', ml, 10.5, { charSpace: 1.5 });
-      doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.text('Pagamento de instalações · Essence Residence', W - mr, 10.5, { align: 'right' }); y = 26; };
-    const nova = h => { if (y + h > 284) { doc.addPage(); cab(); } };
-    const linhaSep = () => { y += 2.5; doc.setDrawColor(235,233,227); doc.setLineWidth(0.2); doc.line(ml, y, W - mr, y); y += 5; };
-    const cabTab = cols => { doc.setFont('helvetica','bold'); doc.setFontSize(7.5); doc.setTextColor(...CZ);
-      cols.forEach(c => doc.text(c.t, c.x, y, c.r ? { align: 'right' } : undefined));
-      y += 2; doc.setDrawColor(...LN); doc.setLineWidth(0.3); doc.line(ml, y, W - mr, y); y += 5; };
-    const titulo = (t, sub) => { cab(); doc.setFont('helvetica','bold'); doc.setFontSize(17); doc.setTextColor(...TX); doc.text(t, ml, y); y += 6;
-      doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.setTextColor(...CZ); doc.text(sub, ml, y); y += 9; };
-    const box = (itens) => { doc.setFillColor(247,246,242); doc.setDrawColor(...LN); doc.roundedRect(ml, y, W - ml - mr, 17, 2, 2, 'FD');
-      itens.forEach(([x, l, v, c]) => { doc.setFont('helvetica','normal'); doc.setFontSize(7.5); doc.setTextColor(...CZ); doc.text(l, ml + x, y + 6.5); doc.setFont('helvetica','bold'); doc.setFontSize(13); doc.setTextColor(...c); doc.text(v, ml + x, y + 13); });
-      y += 26; };
-    const sub = 'Posição em ' + dd(new Date()) + (busca ? ' · busca: "' + busca + '"' : '');
+    const rodape = () => { const n = doc.getNumberOfPages(); for (let k = 1; k <= n; k++) { doc.setPage(k); doc.setFont('helvetica','normal'); doc.setFontSize(7.5); doc.setTextColor(...G2);
+      doc.text('Absoluta Construtora e Incorporadora', ml, 289); doc.text('Pág. ' + k + ' / ' + n, W - mr, 289, { align: 'right' }); } };
+    const cabPag = () => { doc.setFont('helvetica','bold'); doc.setFontSize(7); doc.setTextColor(...G1); doc.text('PAGAMENTO DE INSTALAÇÕES · ESSENCE RESIDENCE', ml, 14, { charSpace: 0.8 });
+      doc.setFont('helvetica','normal'); doc.text(dd(new Date()), W - mr, 14, { align: 'right' }); doc.setDrawColor(...INK); doc.setLineWidth(0.5); doc.line(ml, 17, W - mr, 17); y = 27; };
+    const nova = h => { if (y + h > 280) { doc.addPage(); cabPag(); } };
+    const pill = (x, yy, txt) => { doc.setFont('helvetica','bold'); doc.setFontSize(7.5); const w = doc.getTextWidth(txt) + 5; doc.setFillColor(...INK); doc.roundedRect(x, yy - 3.6, w, 5.2, 1.3, 1.3, 'F'); doc.setTextColor(255,255,255); doc.text(txt, x + 2.5, yy + 0.2); return w; };
+    const cortar = (t, w, fs) => { doc.setFontSize(fs); return doc.splitTextToSize(String(t), w)[0]; };
+    const barra = (partes, total) => { // partes: [{nome, v}]
+      let x = ml; const gap = 1.2, usable = CW - gap * (partes.length - 1);
+      partes.forEach((pt, k) => { const w = total > 0 ? Math.max(1.5, usable * pt.v / total) : 0; doc.setFillColor(...tom(k)); doc.roundedRect(x, y, w, 3.6, 1.2, 1.2, 'F'); x += w + gap; });
+      y += 9; let lx = ml; doc.setFontSize(8.5);
+      partes.forEach((pt, k) => { const pc = total > 0 ? Math.round(pt.v * 100 / total) : 0; const nome = pt.nome; doc.setFont('helvetica','bold'); const w = doc.getTextWidth(nome) + doc.getTextWidth(' ' + pc + '%') + 9;
+        if (lx + w > W - mr) { lx = ml; y += 5.5; }
+        doc.setFillColor(...tom(k)); doc.circle(lx + 1.3, y - 1, 1.3, 'F');
+        doc.setFont('helvetica','bold'); doc.setTextColor(...INK); doc.text(nome, lx + 5, y); doc.setFont('helvetica','normal'); doc.setTextColor(...G1); doc.text(' ' + pc + '%', lx + 5 + (doc.setFont('helvetica','bold'), doc.getTextWidth(nome)), y);
+        lx += w + 6; });
+      y += 10; };
+    const abertura = (titulo, valorTxt, kpis) => { cabPag();
+      doc.setFont('helvetica','normal'); doc.setFontSize(11); doc.setTextColor(...G1); doc.text(titulo, ml, y); y += 12;
+      doc.setFont('helvetica','bold'); doc.setFontSize(32); doc.setTextColor(...INK); doc.text(valorTxt, ml, y);
+      let kx = W - mr; kpis.slice().reverse().forEach(([l, v]) => { doc.setFont('helvetica','bold'); doc.setFontSize(15); doc.setTextColor(...INK); doc.text(v, kx, y, { align: 'right' }); doc.setFont('helvetica','bold'); doc.setFontSize(6.5); doc.setTextColor(...G1); doc.text(l, kx, y - 9, { align: 'right' }); kx -= Math.max(doc.getTextWidth(v) * 1.3, 34); });
+      y += 13; };
+    const sub = (t) => { nova(16); doc.setFont('helvetica','bold'); doc.setFontSize(7.5); doc.setTextColor(...G1); doc.text(t, ml, y, { charSpace: 0.8 }); y += 3; doc.setDrawColor(...INK); doc.setLineWidth(0.4); doc.line(ml, y, W - mr, y); y += 6.5; };
 
     if (!ehPago) {
       const lista = res.filter(x => x.r.falta > 0.005);
       if (!lista.length) throw new Error('Não há nada a pagar' + (busca ? ' para essa busca' : ''));
-      const totFalta = lista.reduce((a, x) => a + x.r.falta, 0), m2 = lista.reduce((a, x) => a + x.r.m2, 0);
-      titulo('Instalações a pagar', sub);
-      box([[5, 'TOTAL A PAGAR', fmt(totFalta), VM], [90, 'APARTAMENTOS', String(new Set(lista.map(x => String(x.i.apto))).size), TX], [130, 'M² REVESTIDOS', m2f(m2), TX]]);
+      const totalFalta = lista.reduce((a, x) => a + x.r.falta, 0);
+      const aptosUn = [...new Set(lista.map(x => String(x.i.apto)))];
+      const m2Total = lista.filter(x => !_ctrlEhAditivo(x.i)).reduce((a, x) => a + x.r.m2, 0);
+      // por apartamento
+      const porApto = aptosUn.map(ap => { const itens = lista.filter(x => String(x.i.apto) === ap); return { apto: ap, itens, bases: itens.filter(x => !_ctrlEhAditivo(x.i)), adits: itens.filter(x => _ctrlEhAditivo(x.i)) }; });
+      // por pessoa (valor de cada um em cada apto)
       const pes = {};
-      lista.forEach(x => x.r.porPessoa.forEach(p => { if (p.falta <= 0.005) return; const o = pes[p.nome] = pes[p.nome] || { nome: p.nome, aptos: [], falta: 0 }; if (!o.aptos.includes(x.i.apto)) o.aptos.push(x.i.apto); o.falta += p.falta; }));
-      const pessoas = Object.values(pes).sort((a, b) => b.falta - a.falta || a.nome.localeCompare(b.nome));
-      doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(...TX); doc.text('A pagar a cada pessoa', ml, y); y += 6;
-      cabTab([{ t: 'PESSOA', x: ml }, { t: 'A PAGAR', x: W - mr, r: 1 }]);
-      pessoas.forEach(o => { nova(12);
-        doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(...TX); doc.text(doc.splitTextToSize(o.nome, 100)[0], ml, y);
-        doc.setTextColor(...VM); doc.text(fmt(o.falta), W - mr, y, { align: 'right' });
-        y += 4; doc.setFont('helvetica','normal'); doc.setFontSize(7.5); doc.setTextColor(...CZ); doc.text(doc.splitTextToSize('Aptos: ' + o.aptos.join(', '), 170), ml, y); linhaSep(); });
-      y += 4; nova(30); doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(...TX); doc.text('Por apartamento', ml, y); y += 6;
-      cabTab([{ t: 'APTO', x: ml }, { t: 'CLIENTE / INSTALADOR', x: ml + 14 }, { t: 'M²', x: ml + 110, r: 1 }, { t: 'A PAGAR', x: W - mr, r: 1 }]);
-      // 1 linha por apartamento; aditivos entram como linhas de baixo
-      const porApto = []; lista.forEach(x => { let g = porApto.find(y => String(y.apto) === String(x.i.apto)); if (!g) porApto.push(g = { apto: x.i.apto, itens: [] }); g.itens.push(x); });
+      porApto.forEach(g => g.itens.forEach(x => { const adit = _ctrlEhAditivo(x.i); x.r.porPessoa.forEach(p => { if (p.falta <= 0.005) return;
+        const o = pes[p.nome] = pes[p.nome] || { nome: p.nome, total: 0, aptos: {} };
+        const a = o.aptos[g.apto] = o.aptos[g.apto] || { apto: g.apto, cliente: x.i.cliente || '', m2: 0, base: 0, adits: [] };
+        o.total += p.falta;
+        if (adit) a.adits.push({ obs: x.i.obs || '', v: p.falta }); else { a.base += p.falta; a.m2 += x.r.m2 / (x.r.pessoas.length || 1); } }); }));
+      const pessoas = Object.values(pes).sort((a, b) => b.total - a.total || a.nome.localeCompare(b.nome));
+
+      // ===== PÁGINA 1 · VISÃO GERAL =====
+      abertura('Total a pagar', fmt(totalFalta), [['APARTAMENTOS', String(aptosUn.length)], ['METRAGEM', m2f(m2Total) + ' m²']]);
+      barra(pessoas.map(o => ({ nome: o.nome, v: o.total })), totalFalta);
+      sub('VISÃO GERAL');
+      pessoas.forEach(o => {
+        const aptos = Object.values(o.aptos).sort((a, b) => Number(a.apto) - Number(b.apto));
+        nova(18 + 9); doc.setFillColor(...BG); doc.rect(ml, y - 5, CW, 9, 'F');
+        doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(...INK); doc.text(o.nome, ml + 3, y + 1);
+        doc.text(fmt(o.total), W - mr - 3, y + 1, { align: 'right' }); y += 9.5;
+        doc.setFont('helvetica','bold'); doc.setFontSize(6.5); doc.setTextColor(...G2);
+        doc.text('APTO', ml + 3, y - 2, { charSpace: 0.6 }); doc.text('CLIENTE', ml + 24, y - 2, { charSpace: 0.6 }); doc.text('METRAGEM', ml + 116, y - 2, { align: 'right' }); doc.text('A PAGAR', W - mr - 3, y - 2, { align: 'right' });
+        aptos.forEach(a => {
+          nova(10 + a.adits.length * 9);
+          if (a.base > 0.005 || !a.adits.length) {
+            doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(...INK); doc.text(a.apto, ml + 3, y + 3);
+            doc.setFont('helvetica','normal'); doc.setFontSize(10); doc.text(cortar(a.cliente || '—', 78, 10), ml + 24, y + 3);
+            doc.setTextColor(...G1); doc.text(a.m2 > 0 ? m2f(a.m2) : '—', ml + 116, y + 3, { align: 'right' });
+            doc.setFont('helvetica','bold'); doc.setTextColor(...INK); doc.text(fmt(a.base), W - mr - 3, y + 3, { align: 'right' });
+            y += 8; }
+          else { doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(...INK); doc.text(a.apto, ml + 3, y + 3); doc.setFont('helvetica','normal'); doc.setFontSize(10); doc.text(cortar(a.cliente || '—', 78, 10), ml + 24, y + 3); y += 8; }
+          a.adits.forEach(ad => {
+            const w = pill(ml + 24, y + 2.6, 'ADITIVO');
+            doc.setFont('helvetica','normal'); doc.setFontSize(9.5); doc.setTextColor(...INK);
+            const ol = doc.splitTextToSize(String(ad.obs || ''), 100 - w).slice(0, 3); doc.text(ol, ml + 24 + w + 3, y + 2.6);
+            doc.setFont('helvetica','bold'); doc.setFontSize(10); doc.text(fmt(ad.v), W - mr - 3, y + 2.6, { align: 'right' }); y += 8 + (ol.length - 1) * 4.2; });
+          doc.setDrawColor(...LN); doc.setLineWidth(0.2); doc.line(ml, y - 1.2, W - mr, y - 1.2); });
+        y += 6; });
+      // total
+      nova(16); doc.setFillColor(...INK); doc.rect(ml, y, CW, 13, 'F'); doc.setTextColor(255,255,255); doc.setFont('helvetica','bold'); doc.setFontSize(8); doc.text('TOTAL A PAGAR', ml + 5, y + 8, { charSpace: 1 }); doc.setFontSize(13); doc.text(fmt(totalFalta), W - mr - 5, y + 8.4, { align: 'right' }); y += 13;
+
+      // ===== DETALHAMENTO POR APARTAMENTO =====
+      doc.addPage(); cabPag();
+      doc.setFont('helvetica','bold'); doc.setFontSize(20); doc.setTextColor(...INK); doc.text('Detalhamento por apartamento', ml, y); y += 6;
+      doc.setFont('helvetica','normal'); doc.setFontSize(9.5); doc.setTextColor(...G1); doc.text('Revestimentos instalados, aditivos e quem recebe em cada apartamento.', ml, y); y += 11;
       porApto.forEach(g => {
-        const bases = g.itens.filter(x => !_ctrlEhAditivo(x.i)), adits = g.itens.filter(x => _ctrlEhAditivo(x.i));
-        const ref = (bases[0] || adits[0]), falta = g.itens.reduce((a, x) => a + x.r.falta, 0), m2g = bases.reduce((a, x) => a + x.r.m2, 0);
-        const linhasTxt = [];
-        bases.forEach(({ r }) => { if (r.itens.length) linhasTxt.push(...doc.splitTextToSize(Object.entries(r.itens.reduce((a, it) => { const k = (it.rev_nome || '?') + (it.rev_id === '__ext' ? ' (externo)' : '') + (it.tamanho ? ' ' + it.tamanho : ''); a[k] = (a[k] || 0) + _cNum(it.m2); return a; }, {})).map(([k, v]) => k + ': ' + m2f(v) + ' m²').join(' · '), 176)); });
-        adits.forEach(({ i, r }) => linhasTxt.push(...doc.splitTextToSize('ADITIVO (' + fmt(r.falta) + '): ' + (i.obs || ''), 176)));
-        const pp = {}; g.itens.forEach(x => x.r.porPessoa.forEach(p => { if (p.falta > 0.005) pp[p.nome] = (pp[p.nome] || 0) + p.falta; }));
-        const quem = Object.entries(pp).map(([n, v]) => n + ' ' + fmt(v)).join(' · ');
-        const prev = (bases[0] && bases[0].i.previsao) ? 'Previsão de pagamento: ' + bases[0].i.previsao : '';
-        nova(12 + linhasTxt.length * 3.6 + 8);
-        doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(...TX); doc.text(String(g.apto), ml, y);
-        doc.setFont('helvetica','normal'); doc.text(doc.splitTextToSize(String(ref.i.cliente || '—'), 60)[0], ml + 14, y); doc.text(m2f(m2g), ml + 110, y, { align: 'right' });
-        doc.setFont('helvetica','bold'); doc.setTextColor(...VM); doc.text(fmt(falta), W - mr, y, { align: 'right' });
-        y += 4; doc.setFont('helvetica','normal'); doc.setFontSize(7.5); doc.setTextColor(...CZ);
-        doc.text(doc.splitTextToSize('Instalador: ' + (quem || '—'), 176), ml + 14, y);
-        if (linhasTxt.length) { y += 3.6; doc.text(linhasTxt, ml + 14, y); y += (linhasTxt.length - 1) * 3.6; }
-        if (prev) { y += 3.6; doc.text(prev, ml + 14, y); }
-        linhaSep(); });
+        const bases = g.bases, adits = g.adits, ref = bases[0] || adits[0];
+        const falta = g.itens.reduce((a, x) => a + x.r.falta, 0), pagoApto = g.itens.reduce((a, x) => a + x.r.pago, 0);
+        const revs = {}; bases.forEach(x => x.r.itens.forEach(it => { const k = (it.rev_nome || '—') + (it.rev_id === '__ext' ? ' (externo)' : '') + (it.tamanho ? ' ' + it.tamanho : ''); const o = revs[k] = revs[k] || { m2: 0, v: 0 }; o.m2 += _cNum(it.m2); o.v += _cNum(it.valor); }));
+        const revArr = Object.entries(revs);
+        const quem = {}; g.itens.forEach(x => x.r.porPessoa.forEach(pp => { if (pp.falta > 0.005) quem[pp.nome] = (quem[pp.nome] || 0) + pp.falta; }));
+        const quemTxt = Object.entries(quem).map(([n, v]) => n + ' ' + fmt(v)).join('   ·   ');
+        const obsLin = adits.map(x => doc.splitTextToSize(String(x.i.obs || '—'), CW - 12));
+        const h = 14 + (revArr.length ? 6 + revArr.length * 7 : 0) + adits.reduce((a, x, k) => a + 10 + obsLin[k].length * 5 + 6, 0) + 9 + (pagoApto > 0.005 ? 6 : 0);
+        nova(Math.min(h, 120));
+        // faixa do apto
+        doc.setFillColor(...BG); doc.rect(ml, y, CW, 11, 'F'); doc.setFillColor(...INK); doc.rect(ml, y, 1.6, 11, 'F');
+        doc.setFont('helvetica','bold'); doc.setFontSize(13); doc.setTextColor(...INK); doc.text('Apto ' + g.apto, ml + 6, y + 7.4);
+        doc.setFont('helvetica','normal'); doc.setFontSize(10); doc.setTextColor(...G1); doc.text(cortar(ref.i.cliente || '', 70, 10), ml + 6 + doc.getTextWidth('Apto ' + g.apto) * 1.25 + 4, y + 7.2);
+        doc.setFont('helvetica','bold'); doc.setFontSize(12); const wv = doc.getTextWidth(fmt(falta));
+        doc.setTextColor(...INK); doc.text(fmt(falta), W - mr - 3, y + 7.4, { align: 'right' });
+        doc.setFont('helvetica','normal'); doc.setFontSize(8.5); doc.setTextColor(...G1); doc.text('A pagar', W - mr - 3 - wv - 3, y + 7.4, { align: 'right' }); y += 17;
+        // instalação
+        if (revArr.length) {
+          nova(6 + revArr.length * 7);
+          doc.setFont('helvetica','bold'); doc.setFontSize(7); doc.setTextColor(...G2); doc.text('INSTALAÇÃO', ml + 2, y - 3, { charSpace: 0.7 }); doc.text('METRAGEM', ml + 126, y - 3, { align: 'right' }); doc.text('VALOR', W - mr - 2, y - 3, { align: 'right' });
+          revArr.forEach(([k, o]) => { nova(8); doc.setFont('helvetica','normal'); doc.setFontSize(10.5); doc.setTextColor(...INK); doc.text(cortar(k, 100, 10.5), ml + 2, y + 1.5);
+            doc.setTextColor(...G1); doc.text(m2f(o.m2), ml + 126, y + 1.5, { align: 'right' }); doc.setTextColor(...INK); doc.text(fmt(o.v), W - mr - 2, y + 1.5, { align: 'right' });
+            doc.setDrawColor(...LN); doc.setLineWidth(0.2); doc.line(ml, y + 4, W - mr, y + 4); y += 7; });
+          y += 2; }
+        // aditivos
+        adits.forEach((x, k) => {
+          nova(10 + obsLin[k].length * 5 + 8);
+          doc.setFillColor(...INK); doc.rect(ml, y, CW, 8.5, 'F'); doc.setTextColor(255,255,255); doc.setFont('helvetica','bold'); doc.setFontSize(9.5); doc.text('ADITIVO', ml + 4, y + 5.8, { charSpace: 1.4 });
+          doc.setFontSize(11); doc.text(fmt(_cNum(x.i.valor_total)), W - mr - 4, y + 5.9, { align: 'right' }); y += 8.5;
+          const hh = obsLin[k].length * 5 + 6; doc.setDrawColor(...INK); doc.setLineWidth(0.4); doc.rect(ml, y, CW, hh);
+          doc.setFont('helvetica','normal'); doc.setFontSize(10.5); doc.setTextColor(...INK); doc.text(obsLin[k], ml + 6, y + 6); y += hh + 5; });
+        // quem recebe
+        nova(8); doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.setTextColor(...G1); doc.text('Quem recebe:  ', ml + 2, y);
+        doc.setFont('helvetica','bold'); doc.setTextColor(...INK); doc.text(quemTxt || '—', ml + 2 + doc.getTextWidth('Quem recebe:  ') * 1.0, y); y += 5;
+        if (pagoApto > 0.005) { doc.setFont('helvetica','normal'); doc.setFontSize(8.5); doc.setTextColor(...G1); doc.text('Já pago neste apartamento: ' + fmt(pagoApto), ml + 2, y + 1); y += 5; }
+        y += 8; });
     } else {
-      const pags = []; res.forEach(x => x.r.pags.forEach(p => pags.push({ ...p, apto: x.i.apto, cliente: x.i.cliente })));
+      const pags = []; res.forEach(x => x.r.pags.forEach(p => pags.push({ ...p, apto: x.i.apto, cliente: x.i.cliente, adit: _ctrlEhAditivo(x.i) })));
       if (!pags.length) throw new Error('Nenhum pagamento lançado' + (busca ? ' para essa busca' : ''));
       pags.sort((a, b) => (_cData(b.data) || 0) - (_cData(a.data) || 0));
       const totPago = pags.reduce((a, p) => a + _cNum(p.valor), 0);
-      titulo('Instalações já pagas', sub);
-      box([[5, 'TOTAL JÁ PAGO', fmt(totPago), VD], [90, 'PAGAMENTOS', String(pags.length), TX]]);
-      const pes = {}; pags.forEach(p => { const o = pes[p.pessoa] = pes[p.pessoa] || { nome: p.pessoa, v: 0 }; o.v += _cNum(p.valor); });
-      doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(...TX); doc.text('Pago a cada pessoa', ml, y); y += 6;
-      cabTab([{ t: 'PESSOA', x: ml }, { t: 'PAGO', x: W - mr, r: 1 }]);
-      Object.values(pes).sort((a, b) => b.v - a.v).forEach(o => { nova(9);
-        doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(...TX); doc.text(doc.splitTextToSize(String(o.nome || '—'), 100)[0], ml, y);
-        doc.setTextColor(...VD); doc.text(fmt(o.v), W - mr, y, { align: 'right' }); linhaSep(); });
-      y += 4; nova(30); doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(...TX); doc.text('Pagamentos lançados', ml, y); y += 6;
-      cabTab([{ t: 'DATA', x: ml }, { t: 'APTO', x: ml + 26 }, { t: 'PESSOA', x: ml + 42 }, { t: 'OBS.', x: ml + 100 }, { t: 'VALOR', x: W - mr, r: 1 }]);
-      pags.forEach(p => { nova(9);
-        doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.setTextColor(...TX);
-        doc.text(String(p.data || '—'), ml, y); doc.text(String(p.apto), ml + 26, y);
-        doc.text(doc.splitTextToSize(String(p.pessoa || '—'), 54)[0], ml + 42, y);
-        doc.setFontSize(8); doc.setTextColor(...CZ); doc.text(doc.splitTextToSize(String(p.obs || ''), 52)[0] || '', ml + 100, y);
-        doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(...VD); doc.text(fmt(_cNum(p.valor)), W - mr, y, { align: 'right' }); linhaSep(); });
+      const pes = {}; pags.forEach(p => { const o = pes[p.pessoa || '—'] = pes[p.pessoa || '—'] || { nome: p.pessoa || '—', v: 0, lista: [] }; o.v += _cNum(p.valor); o.lista.push(p); });
+      const pessoas = Object.values(pes).sort((a, b) => b.v - a.v);
+      abertura('Total já pago', fmt(totPago), [['PAGAMENTOS', String(pags.length)], ['PESSOAS', String(pessoas.length)]]);
+      barra(pessoas.map(o => ({ nome: o.nome, v: o.v })), totPago);
+      sub('PAGAMENTOS POR PESSOA');
+      pessoas.forEach(o => {
+        nova(26); doc.setFillColor(...BG); doc.rect(ml, y - 5, CW, 9, 'F'); doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(...INK); doc.text(o.nome, ml + 3, y + 1); doc.text(fmt(o.v), W - mr - 3, y + 1, { align: 'right' }); y += 9.5;
+        doc.setFont('helvetica','bold'); doc.setFontSize(6.5); doc.setTextColor(...G2); doc.text('DATA', ml + 3, y - 2); doc.text('APTO', ml + 30, y - 2); doc.text('OBSERVAÇÃO', ml + 50, y - 2); doc.text('VALOR', W - mr - 3, y - 2, { align: 'right' });
+        o.lista.forEach(p => { nova(9); doc.setFont('helvetica','normal'); doc.setFontSize(10); doc.setTextColor(...INK); doc.text(String(p.data || '—'), ml + 3, y + 3); doc.setFont('helvetica','bold'); doc.text(String(p.apto), ml + 30, y + 3);
+          let ox = ml + 50; if (p.adit) { const w = pill(ox, y + 2.6, 'ADITIVO'); ox += w + 3; }
+          doc.setFont('helvetica','normal'); doc.setTextColor(...G1); doc.text(cortar(p.obs || '', 96 - (ox - ml - 50), 10), ox, y + 3);
+          doc.setFont('helvetica','bold'); doc.setTextColor(...INK); doc.text(fmt(_cNum(p.valor)), W - mr - 3, y + 3, { align: 'right' }); y += 8;
+          doc.setDrawColor(...LN); doc.setLineWidth(0.2); doc.line(ml, y - 1.2, W - mr, y - 1.2); });
+        y += 6; });
+      nova(16); doc.setFillColor(...INK); doc.rect(ml, y, CW, 13, 'F'); doc.setTextColor(255,255,255); doc.setFont('helvetica','bold'); doc.setFontSize(8); doc.text('TOTAL JÁ PAGO', ml + 5, y + 8, { charSpace: 1 }); doc.setFontSize(13); doc.text(fmt(totPago), W - mr - 5, y + 8.4, { align: 'right' });
     }
-    const n = doc.getNumberOfPages(); for (let k = 1; k <= n; k++) { doc.setPage(k); doc.setFont('helvetica','normal'); doc.setFontSize(7); doc.setTextColor(...CZ); doc.text('Absoluta Construtora e Incorporadora · Essence Residence · Pág. ' + k + ' / ' + n, W / 2, 291, { align: 'center' }); }
+    rodape();
     doc.save((ehPago ? 'Instaladores_Ja_Pago_' : 'Instaladores_A_Pagar_') + dd(new Date()).replace(/\//g,'-') + '.pdf');
     showToast('PDF gerado!', 'success');
   } catch(e) { showToast('Erro ao gerar PDF: ' + e.message, 'error'); }
