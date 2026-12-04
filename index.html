@@ -7072,26 +7072,55 @@ function _ctrlFiltradas() {
     return true;
   });
 }
-function ctrlRenderLista() {
-  const el = document.getElementById('ctrl-lista'); if (!el) return;
-  const lista = _ctrlFiltradas();
-  if (!lista.length) { el.innerHTML = '<div class="empty-state"><strong>Nenhuma instalação por aqui</strong><p>Clique em "+ Nova instalação" para lançar.</p></div>'; return; }
-  el.innerHTML = lista.map(i => {
-    const r = ctrlResumo(i), arq = _cBool(i.arquivado), adit = _ctrlEhAditivo(i);
+// Um bloco = a parte de baixo de uma instalação (quem recebe, pagamentos, botões). O aditivo usa o mesmo bloco, dentro do card do apartamento.
+function _ctrlBloco(i, r, adit, arq, mostrarAditivoBtn) {
     const multi = r.pessoas.length > 1;
     const linhas = r.porPessoa.map(p => `<tr><td style="padding:9px 18px;border-top:1px solid var(--border);font-weight:600">${_cEsc(p.nome)}</td><td style="padding:9px 18px;border-top:1px solid var(--border);text-align:right">${_cBRL(p.devido)}</td><td style="padding:9px 18px;border-top:1px solid var(--border);text-align:right;color:var(--accent)">${_cBRL(p.pago)}</td><td style="padding:9px 18px;border-top:1px solid var(--border);text-align:right;font-weight:${p.falta > 0 ? 600 : 400}">${_cBRL(p.falta)}</td><td style="padding:9px 18px;border-top:1px solid var(--border)">${_cBadge(p.falta < 0.005 && p.devido > 0 ? 'pago' : p.pago > 0.005 ? 'parcial' : 'apagar')}</td><td style="padding:9px 18px;border-top:1px solid var(--border);text-align:right">${p.falta > 0.005 ? `<button class="btn btn-primary" style="font-size:11px;padding:4px 10px" onclick="cbAbrir('${i.id}','${_cEsc(p.nome).replace(/'/g, '&#39;')}')">✓ Dar baixa</button>` : ''}</td></tr>`).join('');
     const pagsHtml = r.pags.length ? r.pags.slice().sort((a, b) => (_cData(b.data) || 0) - (_cData(a.data) || 0)).map(p => `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0"><span>${_cEsc(p.data || '—')} · <b>${_cEsc(p.pessoa)}</b> · ${_cBRL(_cNum(p.valor))}${p.obs ? ' · ' + _cEsc(p.obs) : ''}</span><span style="white-space:nowrap"><a href="#" onclick="cbEditar('${p.id}');return false" style="color:var(--text3);text-decoration:none" title="Editar">✎</a> <a href="#" onclick="cbExcluir('${p.id}');return false" style="color:var(--danger);text-decoration:none;margin-left:6px" title="Desfazer este pagamento">×</a></span></div>`).join('') : '<span style="color:var(--text3)">Nenhum pagamento lançado ainda</span>';
     const wallsTxt = adit ? '<b>Aditivo:</b> ' + _cEsc(i.obs || '') : r.itens.length ? Object.entries(r.itens.reduce((a, it) => { const k = (it.rev_nome || '?') + (it.rev_id === '__ext' ? ' (externo)' : '') + (it.tamanho ? ' [' + it.tamanho + ']' : ''); a[k] = (a[k] || 0) + _cNum(it.m2); return a; }, {})).map(([k, v]) => `${_cEsc(k)}: ${_cM2(v)} m²`).join(' · ') : '';
-    return `<div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;margin-bottom:14px;overflow:hidden;${arq ? 'opacity:.65' : ''}">
-      <div style="padding:14px 18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;background:var(--surface2)">
-        <div><b style="font-size:15px">Apto ${_cEsc(i.apto)}</b>${adit ? ' <span class="badge badge-info">Aditivo</span>' : ''} <span style="color:var(--text3);font-size:12px">· ${_cEsc(i.cliente || '—')}${adit ? '' : ' · ' + _cM2(r.m2) + ' m²'}</span> <span style="margin-left:8px">${_cBadge(r.status)}</span>${arq ? ' <span class="badge badge-warn">Arquivado</span>' : ''}</div>
-        <div style="font-size:13px">Total <b>${_cBRL(r.total)}</b> · Pago <b style="color:var(--accent)">${_cBRL(r.pago)}</b> · Falta <b style="color:var(--warn)">${_cBRL(r.falta)}</b></div></div>
-      <div style="padding:10px 18px;font-size:12px;color:var(--text2)">${multi ? `Dividido igualmente entre <b>${r.pessoas.map(_cEsc).join('</b> e <b>')}</b> · ${_cBRL(r.cota)} para cada` : r.pessoas.length ? `Instalador: <b>${_cEsc(r.pessoas[0])}</b>` : '<span style="color:var(--danger)">Nenhuma pessoa selecionada</span>'}${wallsTxt ? `<div style="color:var(--text3);margin-top:3px">${wallsTxt}</div>` : ''}</div>
+    const btn = 'font-size:11px;padding:4px 10px';
+    return `${adit ? `<div style="padding:10px 18px;border-top:2px solid var(--accent);background:var(--accent-bg);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><span><span class="badge badge-info">Aditivo</span> <b style="font-size:13px">${_cBRL(r.total)}</b> <span style="margin-left:6px">${_cBadge(r.status)}</span></span><span style="font-size:12px;color:var(--text2)">Pago <b style="color:var(--accent)">${_cBRL(r.pago)}</b> · Falta <b style="color:var(--warn)">${_cBRL(r.falta)}</b></span></div>` : ''}
+      <div style="padding:10px 18px;font-size:12px;color:var(--text2)">${multi ? `Dividido igualmente entre <b>${r.pessoas.map(_cEsc).join('</b> e <b>')}</b> · ${_cBRL(r.cota)} para cada` : r.pessoas.length ? `${adit ? 'Quem recebe' : 'Instalador'}: <b>${_cEsc(r.pessoas[0])}</b>` : '<span style="color:var(--danger)">Nenhuma pessoa selecionada</span>'}${wallsTxt ? `<div style="color:var(--text3);margin-top:3px">${wallsTxt}</div>` : ''}</div>
       <table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="font-size:11px;color:var(--text3);text-transform:uppercase"><th style="text-align:left;padding:8px 18px">Pessoa</th><th style="text-align:right;padding:8px 18px">A receber</th><th style="text-align:right;padding:8px 18px">Pago</th><th style="text-align:right;padding:8px 18px">Falta</th><th style="text-align:left;padding:8px 18px">Status</th><th></th></tr></thead><tbody>${linhas}</tbody></table>
       <div style="padding:10px 18px;border-top:1px solid var(--border);background:var(--surface2);font-size:12px;color:var(--text2)"><b>Pagamentos lançados:</b><div style="margin-top:4px">${pagsHtml}</div></div>
       <div style="padding:10px 18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;font-size:12px;color:var(--text3)">
         <span>${i.previsao ? 'Previsão: <b style="color:var(--text)">' + _cEsc(i.previsao) + '</b>' : ''}${i.obs && !adit ? ' · ' + _cEsc(i.obs) : ''}</span>
-        <span>${multi && r.porPessoa.filter(p => p.falta > 0.005).length > 1 ? `<button class="btn btn-secondary" style="font-size:11px;padding:4px 10px" onclick="cbBaixaTodos('${i.id}')">Dar baixa em todos</button> ` : ''}${adit ? '' : `<button class="btn btn-secondary" style="font-size:11px;padding:4px 10px" onclick="ctrlAbrirAditivo('${_cEsc(i.apto)}')">+ Aditivo</button> `}<button class="btn btn-secondary" style="font-size:11px;padding:4px 10px" onclick="${adit ? `ctrlAbrirAditivo('','${i.id}')` : `ctrlAbrirInstalacao('${i.id}')`}">Editar</button> <button class="btn btn-secondary" style="font-size:11px;padding:4px 10px" onclick="ctrlArquivar('${i.id}',${arq ? 'false' : 'true'})">${arq ? 'Desarquivar' : 'Arquivar'}</button> <button class="btn btn-danger" style="font-size:11px;padding:4px 10px" onclick="ctrlExcluir('${i.id}')">Excluir</button></span></div></div>`;
+        <span>${multi && r.porPessoa.filter(p => p.falta > 0.005).length > 1 ? `<button class="btn btn-secondary" style="${btn}" onclick="cbBaixaTodos('${i.id}')">Dar baixa em todos</button> ` : ''}${mostrarAditivoBtn ? `<button class="btn btn-secondary" style="${btn}" onclick="ctrlAbrirAditivo('${_cEsc(i.apto)}')">+ Aditivo</button> ` : ''}<button class="btn btn-secondary" style="${btn}" onclick="${adit ? `ctrlAbrirAditivo('','${i.id}')` : `ctrlAbrirInstalacao('${i.id}')`}">Editar</button> ${adit ? '' : `<button class="btn btn-secondary" style="${btn}" onclick="ctrlArquivar('${i.id}',${arq ? 'false' : 'true'})">${arq ? 'Desarquivar' : 'Arquivar'}</button> `}<button class="btn btn-danger" style="${btn}" onclick="ctrlExcluir('${i.id}')">Excluir</button></span></div>`;
+}
+function ctrlRenderLista() {
+  const el = document.getElementById('ctrl-lista'); if (!el) return;
+  const lista = _ctrlFiltradas();
+  if (!lista.length) { el.innerHTML = '<div class="empty-state"><strong>Nenhuma instalação por aqui</strong><p>Clique em "+ Nova instalação" para lançar.</p></div>'; return; }
+  // cada apartamento = 1 card; os aditivos ficam dentro do card do apartamento
+  const grupos = []; const visto = new Set();
+  lista.forEach(i => {
+    const arq = _cBool(i.arquivado);
+    if (_ctrlEhAditivo(i)) {
+      const k = 'A' + i.apto + '|' + arq; if (visto.has(k)) return;
+      const temBase = lista.some(x => !_ctrlEhAditivo(x) && String(x.apto) === String(i.apto) && _cBool(x.arquivado) === arq)
+        || ctrl.instalacao.some(x => !_ctrlEhAditivo(x) && String(x.apto) === String(i.apto) && _cBool(x.arquivado) === arq);
+      if (temBase) return; // entra pelo card da instalação do apto
+      visto.add(k); grupos.push({ base: null, apto: i.apto, arq });
+    } else grupos.push({ base: i, apto: i.apto, arq });
+  });
+  // aditivo só aparece na primeira instalação de cada apto
+  const usados = new Set();
+  el.innerHTML = grupos.map(g => {
+    const aditsAll = ctrl.instalacao.filter(x => _ctrlEhAditivo(x) && String(x.apto) === String(g.apto) && _cBool(x.arquivado) === g.arq);
+    const adits = (g.base && usados.has(String(g.apto) + '|' + g.arq)) ? [] : aditsAll;
+    if (g.base) usados.add(String(g.apto) + '|' + g.arq);
+    const rs = g.base ? ctrlResumo(g.base) : null, ras = adits.map(a => ({ a, r: ctrlResumo(a) }));
+    const tot = (rs ? rs.total : 0) + ras.reduce((x, y) => x + y.r.total, 0), pago = (rs ? rs.pago : 0) + ras.reduce((x, y) => x + y.r.pago, 0), falta = (rs ? rs.falta : 0) + ras.reduce((x, y) => x + y.r.falta, 0);
+    const status = tot > 0 && falta < 0.005 ? 'pago' : pago > 0.005 ? 'parcial' : 'apagar';
+    const cliente = (g.base || adits[0] || {}).cliente || '—';
+    return `<div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;margin-bottom:14px;overflow:hidden;${g.arq ? 'opacity:.65' : ''}">
+      <div style="padding:14px 18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;background:var(--surface2)">
+        <div><b style="font-size:15px">Apto ${_cEsc(g.apto)}</b> <span style="color:var(--text3);font-size:12px">· ${_cEsc(cliente)}${rs ? ' · ' + _cM2(rs.m2) + ' m²' : ''}</span> <span style="margin-left:8px">${_cBadge(status)}</span>${g.arq ? ' <span class="badge badge-warn">Arquivado</span>' : ''}</div>
+        <div style="font-size:13px">Total <b>${_cBRL(tot)}</b> · Pago <b style="color:var(--accent)">${_cBRL(pago)}</b> · Falta <b style="color:var(--warn)">${_cBRL(falta)}</b></div></div>
+      ${g.base ? _ctrlBloco(g.base, rs, false, g.arq, true) : ''}
+      ${ras.map(x => _ctrlBloco(x.a, x.r, true, g.arq, false)).join('')}
+      ${g.base ? '' : `<div style="padding:10px 18px;border-top:1px solid var(--border);text-align:right"><button class="btn btn-secondary" style="font-size:11px;padding:4px 10px" onclick="ctrlAbrirAditivo('${_cEsc(g.apto)}')">+ Aditivo</button></div>`}
+    </div>`;
   }).join('');
 }
 
@@ -7145,18 +7174,25 @@ async function ctrlExportarPDF(modo) {
         y += 4; doc.setFont('helvetica','normal'); doc.setFontSize(7.5); doc.setTextColor(...CZ); doc.text(doc.splitTextToSize('Aptos: ' + o.aptos.join(', '), 170), ml, y); linhaSep(); });
       y += 4; nova(30); doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(...TX); doc.text('Por apartamento', ml, y); y += 6;
       cabTab([{ t: 'APTO', x: ml }, { t: 'CLIENTE / INSTALADOR', x: ml + 14 }, { t: 'M²', x: ml + 110, r: 1 }, { t: 'A PAGAR', x: W - mr, r: 1 }]);
-      lista.forEach(({ i, r }) => {
-        const walls = _ctrlEhAditivo(i) ? 'Aditivo: ' + (i.obs || '') : r.itens.length ? Object.entries(r.itens.reduce((a, it) => { const k = (it.rev_nome || '?') + (it.rev_id === '__ext' ? ' (externo)' : '') + (it.tamanho ? ' ' + it.tamanho : ''); a[k] = (a[k] || 0) + _cNum(it.m2); return a; }, {})).map(([k, v]) => k + ': ' + m2f(v) + ' m²').join(' · ') : '';
-        const wl = walls ? doc.splitTextToSize(walls, 176) : [];
-        nova(12 + wl.length * 3.6 + 8);
-        doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(...TX); doc.text(String(i.apto), ml, y);
-        doc.setFont('helvetica','normal'); doc.text(doc.splitTextToSize(String(i.cliente || '—') + (_ctrlEhAditivo(i) ? ' · ADITIVO' : ''), 60)[0], ml + 14, y); doc.text(m2f(r.m2), ml + 110, y, { align: 'right' });
-        doc.setFont('helvetica','bold'); doc.setTextColor(...VM); doc.text(fmt(r.falta), W - mr, y, { align: 'right' });
+      // 1 linha por apartamento; aditivos entram como linhas de baixo
+      const porApto = []; lista.forEach(x => { let g = porApto.find(y => String(y.apto) === String(x.i.apto)); if (!g) porApto.push(g = { apto: x.i.apto, itens: [] }); g.itens.push(x); });
+      porApto.forEach(g => {
+        const bases = g.itens.filter(x => !_ctrlEhAditivo(x.i)), adits = g.itens.filter(x => _ctrlEhAditivo(x.i));
+        const ref = (bases[0] || adits[0]), falta = g.itens.reduce((a, x) => a + x.r.falta, 0), m2g = bases.reduce((a, x) => a + x.r.m2, 0);
+        const linhasTxt = [];
+        bases.forEach(({ r }) => { if (r.itens.length) linhasTxt.push(...doc.splitTextToSize(Object.entries(r.itens.reduce((a, it) => { const k = (it.rev_nome || '?') + (it.rev_id === '__ext' ? ' (externo)' : '') + (it.tamanho ? ' ' + it.tamanho : ''); a[k] = (a[k] || 0) + _cNum(it.m2); return a; }, {})).map(([k, v]) => k + ': ' + m2f(v) + ' m²').join(' · '), 176)); });
+        adits.forEach(({ i, r }) => linhasTxt.push(...doc.splitTextToSize('ADITIVO (' + fmt(r.falta) + '): ' + (i.obs || ''), 176)));
+        const pp = {}; g.itens.forEach(x => x.r.porPessoa.forEach(p => { if (p.falta > 0.005) pp[p.nome] = (pp[p.nome] || 0) + p.falta; }));
+        const quem = Object.entries(pp).map(([n, v]) => n + ' ' + fmt(v)).join(' · ');
+        const prev = (bases[0] && bases[0].i.previsao) ? 'Previsão de pagamento: ' + bases[0].i.previsao : '';
+        nova(12 + linhasTxt.length * 3.6 + 8);
+        doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(...TX); doc.text(String(g.apto), ml, y);
+        doc.setFont('helvetica','normal'); doc.text(doc.splitTextToSize(String(ref.i.cliente || '—'), 60)[0], ml + 14, y); doc.text(m2f(m2g), ml + 110, y, { align: 'right' });
+        doc.setFont('helvetica','bold'); doc.setTextColor(...VM); doc.text(fmt(falta), W - mr, y, { align: 'right' });
         y += 4; doc.setFont('helvetica','normal'); doc.setFontSize(7.5); doc.setTextColor(...CZ);
-        const quem = r.porPessoa.filter(p => p.falta > 0.005).map(p => p.nome + ' ' + fmt(p.falta)).join(' · ');
         doc.text(doc.splitTextToSize('Instalador: ' + (quem || '—'), 176), ml + 14, y);
-        if (wl.length) { y += 3.6; doc.text(wl, ml + 14, y); y += (wl.length - 1) * 3.6; }
-        if (i.previsao) { y += 3.6; doc.text('Previsão de pagamento: ' + i.previsao, ml + 14, y); }
+        if (linhasTxt.length) { y += 3.6; doc.text(linhasTxt, ml + 14, y); y += (linhasTxt.length - 1) * 3.6; }
+        if (prev) { y += 3.6; doc.text(prev, ml + 14, y); }
         linhaSep(); });
     } else {
       const pags = []; res.forEach(x => x.r.pags.forEach(p => pags.push({ ...p, apto: x.i.apto, cliente: x.i.cliente })));
