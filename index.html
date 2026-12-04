@@ -7222,7 +7222,7 @@ async function ctrlExportarPDF(modo) {
       porApto.forEach(g => {
         const bases = g.bases, adits = g.adits, ref = bases[0] || adits[0];
         const falta = g.itens.reduce((a, x) => a + x.r.falta, 0), pagoApto = g.itens.reduce((a, x) => a + x.r.pago, 0);
-        const revs = {}; bases.forEach(x => x.r.itens.forEach(it => { const k = (it.rev_nome || '—') + (it.rev_id === '__ext' ? ' (externo)' : '') + (it.tamanho ? ' ' + it.tamanho : ''); const o = revs[k] = revs[k] || { m2: 0, v: 0 }; o.m2 += _cNum(it.m2); o.v += _cNum(it.valor); }));
+        const revs = {}; bases.forEach(x => x.r.itens.forEach(it => { const tx = _cNum(it.valor_m2) || (_cNum(it.m2) > 0 ? _cNum(it.valor) / _cNum(it.m2) : 0); const k = (it.rev_nome || '—') + (it.rev_id === '__ext' ? ' (externo)' : '') + (it.tamanho ? ' ' + it.tamanho : '') + '||' + (Math.round(tx * 100) / 100); const o = revs[k] = revs[k] || { m2: 0, v: 0, tx: Math.round(tx * 100) / 100 }; o.m2 += _cNum(it.m2); o.v += _cNum(it.valor); }));
         const revArr = Object.entries(revs);
         const quem = {}; g.itens.forEach(x => x.r.porPessoa.forEach(pp => { if (pp.falta > 0.005) quem[pp.nome] = (quem[pp.nome] || 0) + pp.falta; }));
         const quemTxt = Object.entries(quem).map(([n, v]) => n + ' ' + fmt(v)).join('   ·   ');
@@ -7240,7 +7240,8 @@ async function ctrlExportarPDF(modo) {
         if (revArr.length) {
           nova(6 + revArr.length * 7);
           doc.setFont('helvetica','bold'); doc.setFontSize(7); doc.setTextColor(...G2); doc.text('INSTALAÇÃO', ml + 2, y - 3, { charSpace: 0.7 }); doc.text('METRAGEM', ml + 126, y - 3, { align: 'right' }); doc.text('VALOR', W - mr - 2, y - 3, { align: 'right' });
-          revArr.forEach(([k, o]) => { nova(8); doc.setFont('helvetica','normal'); doc.setFontSize(10.5); doc.setTextColor(...INK); doc.text(cortar(k, 100, 10.5), ml + 2, y + 1.5);
+          revArr.forEach(([k, o]) => { nova(8); const nm = k.split('||')[0]; doc.setFont('helvetica','normal'); doc.setFontSize(10.5); doc.setTextColor(...INK); const nmc = cortar(nm, 78, 10.5); doc.text(nmc, ml + 2, y + 1.5);
+            if (o.tx > 0) { doc.setFont('helvetica','normal'); doc.setFontSize(9.5); doc.setTextColor(...G1); doc.text('R$ ' + o.tx.toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2}) + ' / m²', ml + 2 + (doc.setFontSize(10.5), doc.setFont('helvetica','normal'), doc.getTextWidth(nmc)) + 4, y + 1.5); doc.setFont('helvetica','normal'); doc.setFontSize(10.5); }
             doc.setTextColor(...G1); doc.text(m2f(o.m2), ml + 126, y + 1.5, { align: 'right' }); doc.setTextColor(...INK); doc.text(fmt(o.v), W - mr - 2, y + 1.5, { align: 'right' });
             doc.setDrawColor(...LN); doc.setLineWidth(0.2); doc.line(ml, y + 4, W - mr, y + 4); y += 7; });
           y += 2; }
