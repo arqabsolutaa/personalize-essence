@@ -3955,6 +3955,18 @@ try { aplicarTema(JSON.parse(localStorage.getItem(TEMA_KEY) || 'null')); } catch
   </div>
 </div>
 
+<div id="modal-ctrl-adit" class="modal-overlay">
+  <div class="modal" style="max-width:560px;width:96vw">
+    <div class="modal-header"><h2 id="ca-titulo">Adicionar aditivo</h2><button class="modal-close" onclick="fecharModal('modal-ctrl-adit')">×</button></div>
+    <div class="modal-body">
+      <div class="form-group"><label>Observação <span style="font-weight:400;color:var(--text3)">(motivo do aditivo)</span></label><textarea class="form-control" id="ca-obs" rows="3" placeholder="Explique o motivo do aditivo"></textarea></div>
+      <div class="form-group" style="margin-top:8px"><label>Valor do aditivo (R$)</label><input class="form-control" id="ca-valor" inputmode="decimal" placeholder="0,00"></div>
+      <div class="form-group" style="margin-top:8px"><label>Quem recebe <span style="font-weight:400;color:var(--text3)">(o valor é dividido igualmente)</span></label><div id="ca-pessoas" style="display:flex;gap:8px;flex-wrap:wrap"></div></div>
+    </div>
+    <div class="modal-footer" style="display:flex;justify-content:flex-end;gap:8px;padding:14px 20px"><button class="btn btn-secondary" onclick="fecharModal('modal-ctrl-adit')">Cancelar</button><button class="btn btn-primary" id="ca-salvar" onclick="ctrlSalvarAditivo()">Salvar aditivo</button></div>
+  </div>
+</div>
+
 <div id="modal-ctrl-inst" class="modal-overlay">
   <div class="modal" style="max-width:900px;width:96vw">
     <div class="modal-header"><h2 id="ci-titulo">Nova instalação</h2><button class="modal-close" onclick="fecharModal('modal-ctrl-inst')">×</button></div>
@@ -6998,7 +7010,7 @@ function ctrlRenderVisao() {
   const pes = {};
   res.forEach(x => x.r.porPessoa.forEach(p => {
     const o = pes[p.nome] = pes[p.nome] || { nome: p.nome, aptos: [], m2: 0, devido: 0, pago: 0 };
-    o.aptos.push(x.i.apto); o.m2 += x.r.m2 / (x.r.pessoas.length || 1); o.devido += p.devido; o.pago += p.pago;
+    if (!o.aptos.includes(x.i.apto)) o.aptos.push(x.i.apto); o.m2 += x.r.m2 / (x.r.pessoas.length || 1); o.devido += p.devido; o.pago += p.pago;
   }));
   const linhasPes = Object.values(pes).sort((a, b) => a.nome.localeCompare(b.nome)).map(o => `<tr><td style="font-weight:600">${_cEsc(o.nome)}</td><td>${_cEsc(o.aptos.join(', '))}</td><td>${_cM2(o.m2)}</td><td style="text-align:right">${_cBRL(o.devido)}</td><td style="text-align:right;color:var(--accent)">${_cBRL(o.pago)}</td><td style="text-align:right;font-weight:600">${_cBRL(Math.max(0, o.devido - o.pago))}</td></tr>`).join('');
   const linhasAp = res.slice().sort((a, b) => Number(a.i.apto) - Number(b.i.apto)).map(x => `<tr><td style="font-weight:600">${_cEsc(x.i.apto)}</td><td>${_cEsc(x.r.pessoas.join(', '))}</td><td style="text-align:right">${_cBRL(x.r.total)}</td><td style="text-align:right">${_cBRL(x.r.pago)}</td><td style="text-align:right">${_cBRL(x.r.falta)}</td><td>${_cBadge(x.r.status)}</td></tr>`).join('');
@@ -7013,10 +7025,45 @@ function ctrlRenderVisao() {
     <div class="table-wrap"><table><thead><tr><th>Apto</th><th>Pessoas</th><th style="text-align:right">Total</th><th style="text-align:right">Pago</th><th style="text-align:right">Falta</th><th>Status</th></tr></thead><tbody>${linhasAp}</tbody></table></div>`;
 }
 
+const _ctrlEhAditivo = i => _cJson(i.itens, []).some(x => x && x.aditivo);
+let _caApto = '', _caEdit = null, _caPessoas = [];
+function caRenderPessoas() {
+  const nomes = ctrl.instalador.filter(x => String(x.ativo).toLowerCase() !== 'false').map(x => x.nome);
+  _caPessoas.forEach(n => { if (!nomes.includes(n)) nomes.push(n); });
+  document.getElementById('ca-pessoas').innerHTML = nomes.map(n => { const on = _caPessoas.includes(n);
+    return `<label style="display:flex;align-items:center;gap:6px;padding:6px 12px;border:1.5px solid ${on ? 'var(--accent)' : 'var(--border)'};background:${on ? 'var(--accent-bg)' : 'var(--surface)'};border-radius:999px;font-size:13px;cursor:pointer"><input type="checkbox" ${on ? 'checked' : ''} onchange="caTogglePessoa(this.dataset.n,this.checked)" data-n="${_cEsc(n)}">${_cEsc(n)}</label>`; }).join('');
+}
+function caTogglePessoa(n, on) { _caPessoas = on ? [...new Set([..._caPessoas, n])] : _caPessoas.filter(x => x !== n); caRenderPessoas(); }
+// Abre o aditivo: apto + (opcional) id de um aditivo já lançado para editar
+function ctrlAbrirAditivo(apto, id) {
+  _caEdit = id ? ctrl.instalacao.find(x => String(x.id) === String(id)) : null;
+  _caApto = _caEdit ? String(_caEdit.apto) : String(apto);
+  const base = ctrl.instalacao.filter(x => String(x.apto) === _caApto && !_ctrlEhAditivo(x));
+  _caPessoas = _caEdit ? _cJson(_caEdit.pessoas, []) : [...new Set(base.flatMap(x => _cJson(x.pessoas, [])))];
+  document.getElementById('ca-titulo').textContent = (_caEdit ? 'Editar aditivo' : 'Adicionar aditivo') + ' · Apto ' + _caApto;
+  document.getElementById('ca-obs').value = _caEdit ? (_caEdit.obs || '') : '';
+  document.getElementById('ca-valor').value = _caEdit ? String(_cNum(_caEdit.valor_total)).replace('.', ',') : '';
+  caRenderPessoas(); abrirModal('modal-ctrl-adit');
+}
+async function ctrlSalvarAditivo() {
+  const obs = document.getElementById('ca-obs').value.trim(), valor = Math.round(_cNum(document.getElementById('ca-valor').value) * 100) / 100;
+  if (!obs) { showToast('Escreva o motivo do aditivo', 'error'); return; }
+  if (!(valor > 0)) { showToast('Informe o valor do aditivo', 'error'); return; }
+  if (!_caPessoas.length) { showToast('Marque pelo menos uma pessoa', 'error'); return; }
+  const btn = document.getElementById('ca-salvar'); btn.disabled = true;
+  try {
+    const ref = ctrl.instalacao.find(x => String(x.apto) === _caApto);
+    const reg = { apto: _caApto, cliente: (_caEdit || ref || {}).cliente || '', pessoas: _caPessoas, itens: [{ aditivo: true }], total_m2: 0, valor_total: valor, obs };
+    if (_caEdit) reg.id = _caEdit.id; else { reg.previsao = ''; reg.arquivado = 'false'; }
+    await apiPost('saveCtrlInst', { tipo: 'instalacao', registro: reg });
+    fecharModal('modal-ctrl-adit'); showToast('Aditivo salvo', 'success'); await ctrlCarregar();
+  } catch (e) { showToast('Erro: ' + e.message, 'error'); }
+  btn.disabled = false;
+}
 function _ctrlFiltradas() {
   const q = (document.getElementById('ctrl-busca')?.value || '').toLowerCase().trim();
   const f = document.getElementById('ctrl-filtro')?.value || '';
-  return ctrl.instalacao.slice().sort((a, b) => Number(a.apto) - Number(b.apto)).filter(i => {
+  return ctrl.instalacao.slice().sort((a, b) => (Number(a.apto) - Number(b.apto)) || ((_ctrlEhAditivo(a) ? 1 : 0) - (_ctrlEhAditivo(b) ? 1 : 0))).filter(i => {
     const arq = _cBool(i.arquivado);
     if (f === 'arquivado') return arq; if (arq) return false;
     const r = ctrlResumo(i);
@@ -7030,21 +7077,21 @@ function ctrlRenderLista() {
   const lista = _ctrlFiltradas();
   if (!lista.length) { el.innerHTML = '<div class="empty-state"><strong>Nenhuma instalação por aqui</strong><p>Clique em "+ Nova instalação" para lançar.</p></div>'; return; }
   el.innerHTML = lista.map(i => {
-    const r = ctrlResumo(i), arq = _cBool(i.arquivado);
+    const r = ctrlResumo(i), arq = _cBool(i.arquivado), adit = _ctrlEhAditivo(i);
     const multi = r.pessoas.length > 1;
     const linhas = r.porPessoa.map(p => `<tr><td style="padding:9px 18px;border-top:1px solid var(--border);font-weight:600">${_cEsc(p.nome)}</td><td style="padding:9px 18px;border-top:1px solid var(--border);text-align:right">${_cBRL(p.devido)}</td><td style="padding:9px 18px;border-top:1px solid var(--border);text-align:right;color:var(--accent)">${_cBRL(p.pago)}</td><td style="padding:9px 18px;border-top:1px solid var(--border);text-align:right;font-weight:${p.falta > 0 ? 600 : 400}">${_cBRL(p.falta)}</td><td style="padding:9px 18px;border-top:1px solid var(--border)">${_cBadge(p.falta < 0.005 && p.devido > 0 ? 'pago' : p.pago > 0.005 ? 'parcial' : 'apagar')}</td><td style="padding:9px 18px;border-top:1px solid var(--border);text-align:right">${p.falta > 0.005 ? `<button class="btn btn-primary" style="font-size:11px;padding:4px 10px" onclick="cbAbrir('${i.id}','${_cEsc(p.nome).replace(/'/g, '&#39;')}')">✓ Dar baixa</button>` : ''}</td></tr>`).join('');
     const pagsHtml = r.pags.length ? r.pags.slice().sort((a, b) => (_cData(b.data) || 0) - (_cData(a.data) || 0)).map(p => `<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0"><span>${_cEsc(p.data || '—')} · <b>${_cEsc(p.pessoa)}</b> · ${_cBRL(_cNum(p.valor))}${p.obs ? ' · ' + _cEsc(p.obs) : ''}</span><span style="white-space:nowrap"><a href="#" onclick="cbEditar('${p.id}');return false" style="color:var(--text3);text-decoration:none" title="Editar">✎</a> <a href="#" onclick="cbExcluir('${p.id}');return false" style="color:var(--danger);text-decoration:none;margin-left:6px" title="Desfazer este pagamento">×</a></span></div>`).join('') : '<span style="color:var(--text3)">Nenhum pagamento lançado ainda</span>';
-    const wallsTxt = r.itens.length ? Object.entries(r.itens.reduce((a, it) => { const k = (it.rev_nome || '?') + (it.rev_id === '__ext' ? ' (externo)' : '') + (it.tamanho ? ' [' + it.tamanho + ']' : ''); a[k] = (a[k] || 0) + _cNum(it.m2); return a; }, {})).map(([k, v]) => `${_cEsc(k)}: ${_cM2(v)} m²`).join(' · ') : '';
+    const wallsTxt = adit ? '<b>Aditivo:</b> ' + _cEsc(i.obs || '') : r.itens.length ? Object.entries(r.itens.reduce((a, it) => { const k = (it.rev_nome || '?') + (it.rev_id === '__ext' ? ' (externo)' : '') + (it.tamanho ? ' [' + it.tamanho + ']' : ''); a[k] = (a[k] || 0) + _cNum(it.m2); return a; }, {})).map(([k, v]) => `${_cEsc(k)}: ${_cM2(v)} m²`).join(' · ') : '';
     return `<div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;margin-bottom:14px;overflow:hidden;${arq ? 'opacity:.65' : ''}">
       <div style="padding:14px 18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;background:var(--surface2)">
-        <div><b style="font-size:15px">Apto ${_cEsc(i.apto)}</b> <span style="color:var(--text3);font-size:12px">· ${_cEsc(i.cliente || '—')} · ${_cM2(r.m2)} m²</span> <span style="margin-left:8px">${_cBadge(r.status)}</span>${arq ? ' <span class="badge badge-warn">Arquivado</span>' : ''}</div>
+        <div><b style="font-size:15px">Apto ${_cEsc(i.apto)}</b>${adit ? ' <span class="badge badge-info">Aditivo</span>' : ''} <span style="color:var(--text3);font-size:12px">· ${_cEsc(i.cliente || '—')}${adit ? '' : ' · ' + _cM2(r.m2) + ' m²'}</span> <span style="margin-left:8px">${_cBadge(r.status)}</span>${arq ? ' <span class="badge badge-warn">Arquivado</span>' : ''}</div>
         <div style="font-size:13px">Total <b>${_cBRL(r.total)}</b> · Pago <b style="color:var(--accent)">${_cBRL(r.pago)}</b> · Falta <b style="color:var(--warn)">${_cBRL(r.falta)}</b></div></div>
       <div style="padding:10px 18px;font-size:12px;color:var(--text2)">${multi ? `Dividido igualmente entre <b>${r.pessoas.map(_cEsc).join('</b> e <b>')}</b> · ${_cBRL(r.cota)} para cada` : r.pessoas.length ? `Instalador: <b>${_cEsc(r.pessoas[0])}</b>` : '<span style="color:var(--danger)">Nenhuma pessoa selecionada</span>'}${wallsTxt ? `<div style="color:var(--text3);margin-top:3px">${wallsTxt}</div>` : ''}</div>
       <table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="font-size:11px;color:var(--text3);text-transform:uppercase"><th style="text-align:left;padding:8px 18px">Pessoa</th><th style="text-align:right;padding:8px 18px">A receber</th><th style="text-align:right;padding:8px 18px">Pago</th><th style="text-align:right;padding:8px 18px">Falta</th><th style="text-align:left;padding:8px 18px">Status</th><th></th></tr></thead><tbody>${linhas}</tbody></table>
       <div style="padding:10px 18px;border-top:1px solid var(--border);background:var(--surface2);font-size:12px;color:var(--text2)"><b>Pagamentos lançados:</b><div style="margin-top:4px">${pagsHtml}</div></div>
       <div style="padding:10px 18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;font-size:12px;color:var(--text3)">
-        <span>${i.previsao ? 'Previsão: <b style="color:var(--text)">' + _cEsc(i.previsao) + '</b>' : ''}${i.obs ? ' · ' + _cEsc(i.obs) : ''}</span>
-        <span>${multi && r.porPessoa.filter(p => p.falta > 0.005).length > 1 ? `<button class="btn btn-secondary" style="font-size:11px;padding:4px 10px" onclick="cbBaixaTodos('${i.id}')">Dar baixa em todos</button> ` : ''}<button class="btn btn-secondary" style="font-size:11px;padding:4px 10px" onclick="ctrlAbrirInstalacao('${i.id}')">Editar</button> <button class="btn btn-secondary" style="font-size:11px;padding:4px 10px" onclick="ctrlArquivar('${i.id}',${arq ? 'false' : 'true'})">${arq ? 'Desarquivar' : 'Arquivar'}</button> <button class="btn btn-danger" style="font-size:11px;padding:4px 10px" onclick="ctrlExcluir('${i.id}')">Excluir</button></span></div></div>`;
+        <span>${i.previsao ? 'Previsão: <b style="color:var(--text)">' + _cEsc(i.previsao) + '</b>' : ''}${i.obs && !adit ? ' · ' + _cEsc(i.obs) : ''}</span>
+        <span>${multi && r.porPessoa.filter(p => p.falta > 0.005).length > 1 ? `<button class="btn btn-secondary" style="font-size:11px;padding:4px 10px" onclick="cbBaixaTodos('${i.id}')">Dar baixa em todos</button> ` : ''}${adit ? '' : `<button class="btn btn-secondary" style="font-size:11px;padding:4px 10px" onclick="ctrlAbrirAditivo('${_cEsc(i.apto)}')">+ Aditivo</button> `}<button class="btn btn-secondary" style="font-size:11px;padding:4px 10px" onclick="${adit ? `ctrlAbrirAditivo('','${i.id}')` : `ctrlAbrirInstalacao('${i.id}')`}">Editar</button> <button class="btn btn-secondary" style="font-size:11px;padding:4px 10px" onclick="ctrlArquivar('${i.id}',${arq ? 'false' : 'true'})">${arq ? 'Desarquivar' : 'Arquivar'}</button> <button class="btn btn-danger" style="font-size:11px;padding:4px 10px" onclick="ctrlExcluir('${i.id}')">Excluir</button></span></div></div>`;
   }).join('');
 }
 
@@ -7086,9 +7133,9 @@ async function ctrlExportarPDF(modo) {
       if (!lista.length) throw new Error('Não há nada a pagar' + (busca ? ' para essa busca' : ''));
       const totFalta = lista.reduce((a, x) => a + x.r.falta, 0), m2 = lista.reduce((a, x) => a + x.r.m2, 0);
       titulo('Instalações a pagar', sub);
-      box([[5, 'TOTAL A PAGAR', fmt(totFalta), VM], [90, 'APARTAMENTOS', String(lista.length), TX], [130, 'M² REVESTIDOS', m2f(m2), TX]]);
+      box([[5, 'TOTAL A PAGAR', fmt(totFalta), VM], [90, 'APARTAMENTOS', String(new Set(lista.map(x => String(x.i.apto))).size), TX], [130, 'M² REVESTIDOS', m2f(m2), TX]]);
       const pes = {};
-      lista.forEach(x => x.r.porPessoa.forEach(p => { if (p.falta <= 0.005) return; const o = pes[p.nome] = pes[p.nome] || { nome: p.nome, aptos: [], falta: 0 }; o.aptos.push(x.i.apto); o.falta += p.falta; }));
+      lista.forEach(x => x.r.porPessoa.forEach(p => { if (p.falta <= 0.005) return; const o = pes[p.nome] = pes[p.nome] || { nome: p.nome, aptos: [], falta: 0 }; if (!o.aptos.includes(x.i.apto)) o.aptos.push(x.i.apto); o.falta += p.falta; }));
       const pessoas = Object.values(pes).sort((a, b) => b.falta - a.falta || a.nome.localeCompare(b.nome));
       doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(...TX); doc.text('A pagar a cada pessoa', ml, y); y += 6;
       cabTab([{ t: 'PESSOA', x: ml }, { t: 'A PAGAR', x: W - mr, r: 1 }]);
@@ -7099,11 +7146,11 @@ async function ctrlExportarPDF(modo) {
       y += 4; nova(30); doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(...TX); doc.text('Por apartamento', ml, y); y += 6;
       cabTab([{ t: 'APTO', x: ml }, { t: 'CLIENTE / INSTALADOR', x: ml + 14 }, { t: 'M²', x: ml + 110, r: 1 }, { t: 'A PAGAR', x: W - mr, r: 1 }]);
       lista.forEach(({ i, r }) => {
-        const walls = r.itens.length ? Object.entries(r.itens.reduce((a, it) => { const k = (it.rev_nome || '?') + (it.rev_id === '__ext' ? ' (externo)' : '') + (it.tamanho ? ' ' + it.tamanho : ''); a[k] = (a[k] || 0) + _cNum(it.m2); return a; }, {})).map(([k, v]) => k + ': ' + m2f(v) + ' m²').join(' · ') : '';
+        const walls = _ctrlEhAditivo(i) ? 'Aditivo: ' + (i.obs || '') : r.itens.length ? Object.entries(r.itens.reduce((a, it) => { const k = (it.rev_nome || '?') + (it.rev_id === '__ext' ? ' (externo)' : '') + (it.tamanho ? ' ' + it.tamanho : ''); a[k] = (a[k] || 0) + _cNum(it.m2); return a; }, {})).map(([k, v]) => k + ': ' + m2f(v) + ' m²').join(' · ') : '';
         const wl = walls ? doc.splitTextToSize(walls, 176) : [];
         nova(12 + wl.length * 3.6 + 8);
         doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(...TX); doc.text(String(i.apto), ml, y);
-        doc.setFont('helvetica','normal'); doc.text(doc.splitTextToSize(String(i.cliente || '—'), 60)[0], ml + 14, y); doc.text(m2f(r.m2), ml + 110, y, { align: 'right' });
+        doc.setFont('helvetica','normal'); doc.text(doc.splitTextToSize(String(i.cliente || '—') + (_ctrlEhAditivo(i) ? ' · ADITIVO' : ''), 60)[0], ml + 14, y); doc.text(m2f(r.m2), ml + 110, y, { align: 'right' });
         doc.setFont('helvetica','bold'); doc.setTextColor(...VM); doc.text(fmt(r.falta), W - mr, y, { align: 'right' });
         y += 4; doc.setFont('helvetica','normal'); doc.setFontSize(7.5); doc.setTextColor(...CZ);
         const quem = r.porPessoa.filter(p => p.falta > 0.005).map(p => p.nome + ' ' + fmt(p.falta)).join(' · ');
