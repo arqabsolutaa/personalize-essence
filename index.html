@@ -3930,7 +3930,7 @@ try { aplicarTema(JSON.parse(localStorage.getItem(TEMA_KEY) || 'null')); } catch
 <!-- ===== CONTROLE · PAGAMENTO DE INSTALAÇÕES ===== -->
 <div id="ctrlvisao-screen" class="screen">
   <div class="page-header">
-    <div class="page-header-left"><h1>Visão Geral</h1><p>Instalações: quanto foi combinado, quanto já foi pago e o que falta pagar</p></div>
+    <div class="page-header-left"><h1>Visão Geral</h1><p>Instalações: total, quanto já foi pago e o que falta pagar</p></div>
   </div>
   <div class="page-content" id="ctrlvisao-conteudo"><div class="empty-state"><strong>Carregando...</strong></div></div>
 </div>
@@ -3940,7 +3940,8 @@ try { aplicarTema(JSON.parse(localStorage.getItem(TEMA_KEY) || 'null')); } catch
     <div class="page-header-left"><h1>Pagamento de Instalações</h1><p>Quanto pagar a cada instalador, calculado pelas paredes revestidas</p></div>
     <div class="header-actions">
       <button class="btn btn-secondary" onclick="ctrlCarregar(true)" title="Puxar de novo o que está na planilha">↻ Atualizar</button>
-      <button class="btn btn-secondary" id="btn-ctrl-pdf" onclick="ctrlExportarPDF()" title="Exporta em PDF o que está na lista (respeita a busca e o filtro)">Exportar PDF</button>
+      <button class="btn btn-secondary" id="btn-ctrl-pdf-apagar" onclick="ctrlExportarPDF('apagar')" title="PDF só com o que ainda falta pagar (respeita a busca)">PDF a pagar</button>
+      <button class="btn btn-secondary" id="btn-ctrl-pdf-pago" onclick="ctrlExportarPDF('pago')" title="PDF só com o que já foi pago (respeita a busca)">PDF já pago</button>
       <button class="btn btn-secondary" onclick="ctrlAbrirValores()">Tabela de valores</button>
       <button class="btn btn-primary" onclick="ctrlAbrirInstalacao()">+ Nova instalação</button>
     </div>
@@ -7002,14 +7003,14 @@ function ctrlRenderVisao() {
   const linhasPes = Object.values(pes).sort((a, b) => a.nome.localeCompare(b.nome)).map(o => `<tr><td style="font-weight:600">${_cEsc(o.nome)}</td><td>${_cEsc(o.aptos.join(', '))}</td><td>${_cM2(o.m2)}</td><td style="text-align:right">${_cBRL(o.devido)}</td><td style="text-align:right;color:var(--accent)">${_cBRL(o.pago)}</td><td style="text-align:right;font-weight:600">${_cBRL(Math.max(0, o.devido - o.pago))}</td></tr>`).join('');
   const linhasAp = res.slice().sort((a, b) => Number(a.i.apto) - Number(b.i.apto)).map(x => `<tr><td style="font-weight:600">${_cEsc(x.i.apto)}</td><td>${_cEsc(x.r.pessoas.join(', '))}</td><td style="text-align:right">${_cBRL(x.r.total)}</td><td style="text-align:right">${_cBRL(x.r.pago)}</td><td style="text-align:right">${_cBRL(x.r.falta)}</td><td>${_cBadge(x.r.status)}</td></tr>`).join('');
   el.innerHTML = `<div class="stats-row">
-    <div class="stat-card"><div class="stat-label">Total combinado</div><div class="stat-value">${_cBRL(tot)}</div></div>
+    <div class="stat-card"><div class="stat-label">Total</div><div class="stat-value">${_cBRL(tot)}</div></div>
     <div class="stat-card"><div class="stat-label">Já pago</div><div class="stat-value" style="color:var(--accent)">${_cBRL(pago)}</div></div>
     <div class="stat-card"><div class="stat-label">Falta pagar</div><div class="stat-value" style="color:var(--warn)">${_cBRL(falta)}</div></div>
     <div class="stat-card"><div class="stat-label">Previsão próx. 30 dias</div><div class="stat-value">${_cBRL(prev30)}</div></div></div>
     <h3 style="font-size:13px;color:var(--text2);margin:18px 0 8px">Por pessoa</h3>
-    <div class="table-wrap"><table><thead><tr><th>Pessoa</th><th>Aptos</th><th>m²</th><th style="text-align:right">Combinado</th><th style="text-align:right">Pago</th><th style="text-align:right">Falta</th></tr></thead><tbody>${linhasPes}</tbody></table></div>
+    <div class="table-wrap"><table><thead><tr><th>Pessoa</th><th>Aptos</th><th>m²</th><th style="text-align:right">Total</th><th style="text-align:right">Pago</th><th style="text-align:right">Falta</th></tr></thead><tbody>${linhasPes}</tbody></table></div>
     <h3 style="font-size:13px;color:var(--text2);margin:18px 0 8px">Por apartamento</h3>
-    <div class="table-wrap"><table><thead><tr><th>Apto</th><th>Pessoas</th><th style="text-align:right">Combinado</th><th style="text-align:right">Pago</th><th style="text-align:right">Falta</th><th>Status</th></tr></thead><tbody>${linhasAp}</tbody></table></div>`;
+    <div class="table-wrap"><table><thead><tr><th>Apto</th><th>Pessoas</th><th style="text-align:right">Total</th><th style="text-align:right">Pago</th><th style="text-align:right">Falta</th><th>Status</th></tr></thead><tbody>${linhasAp}</tbody></table></div>`;
 }
 
 function _ctrlFiltradas() {
@@ -7037,7 +7038,7 @@ function ctrlRenderLista() {
     return `<div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;margin-bottom:14px;overflow:hidden;${arq ? 'opacity:.65' : ''}">
       <div style="padding:14px 18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;background:var(--surface2)">
         <div><b style="font-size:15px">Apto ${_cEsc(i.apto)}</b> <span style="color:var(--text3);font-size:12px">· ${_cEsc(i.cliente || '—')} · ${_cM2(r.m2)} m²</span> <span style="margin-left:8px">${_cBadge(r.status)}</span>${arq ? ' <span class="badge badge-warn">Arquivado</span>' : ''}</div>
-        <div style="font-size:13px">Combinado <b>${_cBRL(r.total)}</b> · Pago <b style="color:var(--accent)">${_cBRL(r.pago)}</b> · Falta <b style="color:var(--warn)">${_cBRL(r.falta)}</b></div></div>
+        <div style="font-size:13px">Total <b>${_cBRL(r.total)}</b> · Pago <b style="color:var(--accent)">${_cBRL(r.pago)}</b> · Falta <b style="color:var(--warn)">${_cBRL(r.falta)}</b></div></div>
       <div style="padding:10px 18px;font-size:12px;color:var(--text2)">${multi ? `Dividido igualmente entre <b>${r.pessoas.map(_cEsc).join('</b> e <b>')}</b> · ${_cBRL(r.cota)} para cada` : r.pessoas.length ? `Instalador: <b>${_cEsc(r.pessoas[0])}</b>` : '<span style="color:var(--danger)">Nenhuma pessoa selecionada</span>'}${wallsTxt ? `<div style="color:var(--text3);margin-top:3px">${wallsTxt}</div>` : ''}</div>
       <table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="font-size:11px;color:var(--text3);text-transform:uppercase"><th style="text-align:left;padding:8px 18px">Pessoa</th><th style="text-align:right;padding:8px 18px">A receber</th><th style="text-align:right;padding:8px 18px">Pago</th><th style="text-align:right;padding:8px 18px">Falta</th><th style="text-align:left;padding:8px 18px">Status</th><th></th></tr></thead><tbody>${linhas}</tbody></table>
       <div style="padding:10px 18px;border-top:1px solid var(--border);background:var(--surface2);font-size:12px;color:var(--text2)"><b>Pagamentos lançados:</b><div style="margin-top:4px">${pagsHtml}</div></div>
@@ -7047,82 +7048,96 @@ function ctrlRenderLista() {
   }).join('');
 }
 
-async function ctrlExportarPDF() {
-  const b = document.getElementById('btn-ctrl-pdf'); if (b) { b.disabled = true; b.textContent = 'Gerando…'; }
+async function ctrlExportarPDF(modo) {
+  const ehPago = modo === 'pago';
+  const btn = document.getElementById(ehPago ? 'btn-ctrl-pdf-pago' : 'btn-ctrl-pdf-apagar'), rot = ehPago ? 'PDF já pago' : 'PDF a pagar';
+  if (btn) { btn.disabled = true; btn.textContent = 'Gerando…'; }
   try {
     const J = getJsPDF(); if (!J) throw new Error('Biblioteca de PDF não carregou');
-    const lista = _ctrlFiltradas();
-    if (!lista.length) throw new Error('Não há instalações na lista para exportar');
     const fmt = v => 'R$ ' + v.toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2});
     const m2f = v => v.toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2});
     const dd = d => String(d.getDate()).padStart(2,'0') + '/' + String(d.getMonth()+1).padStart(2,'0') + '/' + d.getFullYear();
-    const filtroTxt = { '': 'Todas as instalações ativas', apagar: 'Somente: a pagar', parcial: 'Somente: pagamento parcial', pago: 'Somente: pagas', arquivado: 'Somente: arquivadas' }[document.getElementById('ctrl-filtro')?.value || ''] || '';
-    const busca = (document.getElementById('ctrl-busca')?.value || '').trim();
-    const res = lista.map(i => ({ i, r: ctrlResumo(i) }));
-    const tot = res.reduce((a, x) => a + x.r.total, 0), pago = res.reduce((a, x) => a + x.r.pago, 0), falta = res.reduce((a, x) => a + x.r.falta, 0), m2 = res.reduce((a, x) => a + x.r.m2, 0);
+    const busca = (document.getElementById('ctrl-busca')?.value || '').toLowerCase().trim();
+    const res = ctrl.instalacao.filter(i => !_cBool(i.arquivado)).sort((a, b) => Number(a.apto) - Number(b.apto))
+      .map(i => ({ i, r: ctrlResumo(i) }))
+      .filter(x => !busca || (String(x.i.apto) + ' ' + (x.i.cliente || '') + ' ' + x.r.pessoas.join(' ')).toLowerCase().includes(busca));
 
     const doc = new J({ unit: 'mm', format: 'a4' });
     const W = 210, ml = 14, mr = 14, TX = [28,26,21], CZ = [120,118,112], VM = [168,50,40], VD = [46,125,63], LN = [215,212,205];
+    const COR = ehPago ? VD : VM;
     let y = 0;
     const cab = () => {
       doc.setFillColor(17,17,17); doc.rect(0,0,W,16,'F'); doc.setTextColor(238,240,228); doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.text('ABSOLUTA', ml, 10.5, { charSpace: 1.5 });
       doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.text('Pagamento de instalações · Essence Residence', W - mr, 10.5, { align: 'right' }); y = 26; };
     const nova = h => { if (y + h > 284) { doc.addPage(); cab(); } };
-    const cabTab = () => { doc.setFont('helvetica','bold'); doc.setFontSize(7.5); doc.setTextColor(...CZ);
-      doc.text('APTO', ml, y); doc.text('CLIENTE / INSTALADOR', ml + 14, y); doc.text('M²', ml + 98, y, { align: 'right' });
-      doc.text('COMBINADO', ml + 124, y, { align: 'right' }); doc.text('PAGO', ml + 152, y, { align: 'right' }); doc.text('FALTA', W - mr, y, { align: 'right' });
+    const linhaSep = () => { y += 2.5; doc.setDrawColor(235,233,227); doc.setLineWidth(0.2); doc.line(ml, y, W - mr, y); y += 5; };
+    const cabTab = cols => { doc.setFont('helvetica','bold'); doc.setFontSize(7.5); doc.setTextColor(...CZ);
+      cols.forEach(c => doc.text(c.t, c.x, y, c.r ? { align: 'right' } : undefined));
       y += 2; doc.setDrawColor(...LN); doc.setLineWidth(0.3); doc.line(ml, y, W - mr, y); y += 5; };
+    const titulo = (t, sub) => { cab(); doc.setFont('helvetica','bold'); doc.setFontSize(17); doc.setTextColor(...TX); doc.text(t, ml, y); y += 6;
+      doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.setTextColor(...CZ); doc.text(sub, ml, y); y += 9; };
+    const box = (itens) => { doc.setFillColor(247,246,242); doc.setDrawColor(...LN); doc.roundedRect(ml, y, W - ml - mr, 17, 2, 2, 'FD');
+      itens.forEach(([x, l, v, c]) => { doc.setFont('helvetica','normal'); doc.setFontSize(7.5); doc.setTextColor(...CZ); doc.text(l, ml + x, y + 6.5); doc.setFont('helvetica','bold'); doc.setFontSize(13); doc.setTextColor(...c); doc.text(v, ml + x, y + 13); });
+      y += 26; };
+    const sub = 'Posição em ' + dd(new Date()) + (busca ? ' · busca: "' + busca + '"' : '');
 
-    cab();
-    doc.setFont('helvetica','bold'); doc.setFontSize(17); doc.setTextColor(...TX); doc.text('Pagamento dos instaladores', ml, y); y += 6;
-    doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.setTextColor(...CZ);
-    doc.text('Posição em ' + dd(new Date()) + ' · ' + filtroTxt + (busca ? ' · busca: "' + busca + '"' : ''), ml, y); y += 9;
-    doc.setFillColor(247,246,242); doc.setDrawColor(...LN); doc.roundedRect(ml, y, W - ml - mr, 17, 2, 2, 'FD');
-    const box = (x, l, v, c) => { doc.setFont('helvetica','normal'); doc.setFontSize(7.5); doc.setTextColor(...CZ); doc.text(l, x, y + 6.5); doc.setFont('helvetica','bold'); doc.setFontSize(12); doc.setTextColor(...c); doc.text(v, x, y + 13); };
-    box(ml + 5, 'COMBINADO (' + res.length + ' aptos · ' + m2f(m2) + ' m²)', fmt(tot), TX); box(ml + 82, 'JÁ PAGO', fmt(pago), VD); box(ml + 128, 'FALTA PAGAR', fmt(falta), falta > 0.005 ? VM : TX);
-    y += 26;
-
-    // por pessoa
-    const pes = {};
-    res.forEach(x => x.r.porPessoa.forEach(p => { const o = pes[p.nome] = pes[p.nome] || { nome: p.nome, aptos: [], devido: 0, pago: 0, falta: 0 }; if (p.falta > 0.005) o.aptos.push(x.i.apto); o.devido += p.devido; o.pago += p.pago; o.falta += p.falta; }));
-    const pessoas = Object.values(pes).sort((a, b) => b.falta - a.falta || a.nome.localeCompare(b.nome));
-    if (pessoas.length) {
-      doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(...TX); doc.text('Quanto falta pagar a cada pessoa', ml, y); y += 6;
-      doc.setFont('helvetica','bold'); doc.setFontSize(7.5); doc.setTextColor(...CZ);
-      doc.text('PESSOA', ml, y); doc.text('COMBINADO', ml + 124, y, { align: 'right' }); doc.text('PAGO', ml + 152, y, { align: 'right' }); doc.text('FALTA', W - mr, y, { align: 'right' });
-      y += 2; doc.setDrawColor(...LN); doc.setLineWidth(0.3); doc.line(ml, y, W - mr, y); y += 5;
-      pessoas.forEach(o => { nova(11);
-        doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(...TX); doc.text(doc.splitTextToSize(o.nome, 60)[0], ml, y);
-        doc.setFont('helvetica','normal'); doc.text(fmt(o.devido), ml + 124, y, { align: 'right' }); doc.setTextColor(...VD); doc.text(fmt(o.pago), ml + 152, y, { align: 'right' });
-        doc.setFont('helvetica','bold'); doc.setTextColor(...(o.falta > 0.005 ? VM : CZ)); doc.text(fmt(o.falta), W - mr, y, { align: 'right' });
-        if (o.aptos.length) { y += 4; doc.setFont('helvetica','normal'); doc.setFontSize(7.5); doc.setTextColor(...CZ); doc.text(doc.splitTextToSize('Aptos pendentes: ' + o.aptos.join(', '), 170), ml, y); }
-        y += 2.5; doc.setDrawColor(235,233,227); doc.line(ml, y, W - mr, y); y += 5; });
-      y += 4;
+    if (!ehPago) {
+      const lista = res.filter(x => x.r.falta > 0.005);
+      if (!lista.length) throw new Error('Não há nada a pagar' + (busca ? ' para essa busca' : ''));
+      const totFalta = lista.reduce((a, x) => a + x.r.falta, 0), m2 = lista.reduce((a, x) => a + x.r.m2, 0);
+      titulo('Instalações a pagar', sub);
+      box([[5, 'TOTAL A PAGAR', fmt(totFalta), VM], [90, 'APARTAMENTOS', String(lista.length), TX], [130, 'M² REVESTIDOS', m2f(m2), TX]]);
+      const pes = {};
+      lista.forEach(x => x.r.porPessoa.forEach(p => { if (p.falta <= 0.005) return; const o = pes[p.nome] = pes[p.nome] || { nome: p.nome, aptos: [], falta: 0 }; o.aptos.push(x.i.apto); o.falta += p.falta; }));
+      const pessoas = Object.values(pes).sort((a, b) => b.falta - a.falta || a.nome.localeCompare(b.nome));
+      doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(...TX); doc.text('A pagar a cada pessoa', ml, y); y += 6;
+      cabTab([{ t: 'PESSOA', x: ml }, { t: 'A PAGAR', x: W - mr, r: 1 }]);
+      pessoas.forEach(o => { nova(12);
+        doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(...TX); doc.text(doc.splitTextToSize(o.nome, 100)[0], ml, y);
+        doc.setTextColor(...VM); doc.text(fmt(o.falta), W - mr, y, { align: 'right' });
+        y += 4; doc.setFont('helvetica','normal'); doc.setFontSize(7.5); doc.setTextColor(...CZ); doc.text(doc.splitTextToSize('Aptos: ' + o.aptos.join(', '), 170), ml, y); linhaSep(); });
+      y += 4; nova(30); doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(...TX); doc.text('Por apartamento', ml, y); y += 6;
+      cabTab([{ t: 'APTO', x: ml }, { t: 'CLIENTE / INSTALADOR', x: ml + 14 }, { t: 'M²', x: ml + 110, r: 1 }, { t: 'A PAGAR', x: W - mr, r: 1 }]);
+      lista.forEach(({ i, r }) => {
+        const walls = r.itens.length ? Object.entries(r.itens.reduce((a, it) => { const k = (it.rev_nome || '?') + (it.rev_id === '__ext' ? ' (externo)' : '') + (it.tamanho ? ' ' + it.tamanho : ''); a[k] = (a[k] || 0) + _cNum(it.m2); return a; }, {})).map(([k, v]) => k + ': ' + m2f(v) + ' m²').join(' · ') : '';
+        const wl = walls ? doc.splitTextToSize(walls, 176) : [];
+        nova(12 + wl.length * 3.6 + 8);
+        doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(...TX); doc.text(String(i.apto), ml, y);
+        doc.setFont('helvetica','normal'); doc.text(doc.splitTextToSize(String(i.cliente || '—'), 60)[0], ml + 14, y); doc.text(m2f(r.m2), ml + 110, y, { align: 'right' });
+        doc.setFont('helvetica','bold'); doc.setTextColor(...VM); doc.text(fmt(r.falta), W - mr, y, { align: 'right' });
+        y += 4; doc.setFont('helvetica','normal'); doc.setFontSize(7.5); doc.setTextColor(...CZ);
+        const quem = r.porPessoa.filter(p => p.falta > 0.005).map(p => p.nome + ' ' + fmt(p.falta)).join(' · ');
+        doc.text(doc.splitTextToSize('Instalador: ' + (quem || '—'), 176), ml + 14, y);
+        if (wl.length) { y += 3.6; doc.text(wl, ml + 14, y); y += (wl.length - 1) * 3.6; }
+        if (i.previsao) { y += 3.6; doc.text('Previsão de pagamento: ' + i.previsao, ml + 14, y); }
+        linhaSep(); });
+    } else {
+      const pags = []; res.forEach(x => x.r.pags.forEach(p => pags.push({ ...p, apto: x.i.apto, cliente: x.i.cliente })));
+      if (!pags.length) throw new Error('Nenhum pagamento lançado' + (busca ? ' para essa busca' : ''));
+      pags.sort((a, b) => (_cData(b.data) || 0) - (_cData(a.data) || 0));
+      const totPago = pags.reduce((a, p) => a + _cNum(p.valor), 0);
+      titulo('Instalações já pagas', sub);
+      box([[5, 'TOTAL JÁ PAGO', fmt(totPago), VD], [90, 'PAGAMENTOS', String(pags.length), TX]]);
+      const pes = {}; pags.forEach(p => { const o = pes[p.pessoa] = pes[p.pessoa] || { nome: p.pessoa, v: 0 }; o.v += _cNum(p.valor); });
+      doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(...TX); doc.text('Pago a cada pessoa', ml, y); y += 6;
+      cabTab([{ t: 'PESSOA', x: ml }, { t: 'PAGO', x: W - mr, r: 1 }]);
+      Object.values(pes).sort((a, b) => b.v - a.v).forEach(o => { nova(9);
+        doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(...TX); doc.text(doc.splitTextToSize(String(o.nome || '—'), 100)[0], ml, y);
+        doc.setTextColor(...VD); doc.text(fmt(o.v), W - mr, y, { align: 'right' }); linhaSep(); });
+      y += 4; nova(30); doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(...TX); doc.text('Pagamentos lançados', ml, y); y += 6;
+      cabTab([{ t: 'DATA', x: ml }, { t: 'APTO', x: ml + 26 }, { t: 'PESSOA', x: ml + 42 }, { t: 'OBS.', x: ml + 100 }, { t: 'VALOR', x: W - mr, r: 1 }]);
+      pags.forEach(p => { nova(9);
+        doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.setTextColor(...TX);
+        doc.text(String(p.data || '—'), ml, y); doc.text(String(p.apto), ml + 26, y);
+        doc.text(doc.splitTextToSize(String(p.pessoa || '—'), 54)[0], ml + 42, y);
+        doc.setFontSize(8); doc.setTextColor(...CZ); doc.text(doc.splitTextToSize(String(p.obs || ''), 52)[0] || '', ml + 100, y);
+        doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(...VD); doc.text(fmt(_cNum(p.valor)), W - mr, y, { align: 'right' }); linhaSep(); });
     }
-
-    // por apartamento
-    nova(30); doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(...TX); doc.text('Por apartamento', ml, y); y += 6; cabTab();
-    res.forEach(({ i, r }) => {
-      const walls = r.itens.length ? Object.entries(r.itens.reduce((a, it) => { const k = (it.rev_nome || '?') + (it.rev_id === '__ext' ? ' (externo)' : '') + (it.tamanho ? ' ' + it.tamanho : ''); a[k] = (a[k] || 0) + _cNum(it.m2); return a; }, {})).map(([k, v]) => k + ': ' + m2f(v) + ' m²').join(' · ') : '';
-      const wl = walls ? doc.splitTextToSize(walls, 176) : [];
-      const prev = i.previsao ? 'Previsão de pagamento: ' + i.previsao : '';
-      nova(10 + wl.length * 3.6 + (prev ? 4 : 0) + 4);
-      doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(...TX); doc.text(String(i.apto), ml, y);
-      doc.setFont('helvetica','normal'); doc.text(doc.splitTextToSize(String(i.cliente || '—'), 50)[0], ml + 14, y);
-      doc.text(m2f(r.m2), ml + 98, y, { align: 'right' }); doc.text(fmt(r.total), ml + 124, y, { align: 'right' });
-      doc.setTextColor(...VD); doc.text(fmt(r.pago), ml + 152, y, { align: 'right' });
-      doc.setFont('helvetica','bold'); doc.setTextColor(...(r.falta > 0.005 ? VM : CZ)); doc.text(r.status === 'pago' ? 'Pago' : fmt(r.falta), W - mr, y, { align: 'right' });
-      y += 4; doc.setFont('helvetica','normal'); doc.setFontSize(7.5); doc.setTextColor(...CZ);
-      doc.text(doc.splitTextToSize('Instalador: ' + (r.pessoas.join(', ') || '—') + (r.pessoas.length > 1 ? ' (' + fmt(r.cota) + ' cada)' : ''), 176), ml + 14, y);
-      if (wl.length) { y += 3.6; doc.text(wl, ml + 14, y); y += (wl.length - 1) * 3.6; }
-      if (prev) { y += 3.6; doc.text(prev, ml + 14, y); }
-      y += 2.5; doc.setDrawColor(235,233,227); doc.line(ml, y, W - mr, y); y += 5;
-    });
     const n = doc.getNumberOfPages(); for (let k = 1; k <= n; k++) { doc.setPage(k); doc.setFont('helvetica','normal'); doc.setFontSize(7); doc.setTextColor(...CZ); doc.text('Absoluta Construtora e Incorporadora · Essence Residence · Pág. ' + k + ' / ' + n, W / 2, 291, { align: 'center' }); }
-    doc.save('Pagamento_Instaladores_' + dd(new Date()).replace(/\//g,'-') + '.pdf');
+    doc.save((ehPago ? 'Instaladores_Ja_Pago_' : 'Instaladores_A_Pagar_') + dd(new Date()).replace(/\//g,'-') + '.pdf');
     showToast('PDF gerado!', 'success');
   } catch(e) { showToast('Erro ao gerar PDF: ' + e.message, 'error'); }
-  if (b) { b.disabled = false; b.textContent = 'Exportar PDF'; }
+  if (btn) { btn.disabled = false; btn.textContent = rot; }
 }
 
 async function ctrlArquivar(id, arq) { try { await apiPost('saveCtrlInst', { tipo: 'instalacao', registro: { id, arquivado: String(arq) } }); await ctrlCarregar(); } catch (e) { showToast('Erro: ' + e.message, 'error'); } }
