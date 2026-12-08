@@ -6968,7 +6968,7 @@ window.onload = async () => {
 };
 
 // ===================== CONTROLE · PAGAMENTO DE INSTALAÇÕES =====================
-let ctrl = { instalador: [], valor: [], instalacao: [], pagamento: [] };
+let ctrl = { instalador: [], valor: [], instalacao: [], pagamento: [], previsao: [] };
 let _ctrlCarregado = false, _ciEdit = null, _ciItens = {}, _ciPessoas = [], _cbInst = null;
 
 const _cNum = v => { if (typeof v === 'number') return v; let t = String(v == null ? '' : v).replace(/[^\d.,-]/g, ''); if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.'); const n = parseFloat(t); return isNaN(n) ? 0 : n; };
@@ -6985,13 +6985,15 @@ async function ctrlCarregar(forcar) {
     let d;
     try { d = await api('getCtrlInst'); }
     catch (e1) { if (/Timeout/i.test(e1.message || '')) { showToast('O Apps Script demorou, tentando de novo...', 'info'); d = await api('getCtrlInst'); } else throw e1; }
-    ctrl = { instalador: d.instalador || [], valor: d.valor || [], instalacao: d.instalacao || [], pagamento: d.pagamento || [] };
+    ctrl = { instalador: d.instalador || [], valor: d.valor || [], instalacao: d.instalacao || [], pagamento: d.pagamento || [], previsao: d.previsao || [] };
+    window._prevSuportado = Array.isArray(d.previsao);
     _ctrlCarregado = true;
     if (forcar) showToast('Dados atualizados da planilha', 'success');
   } catch (e) { showToast('Não consegui carregar o Controle Revestimentos: ' + e.message, 'error'); }
   if (!dadosRevestimentos.length || !dadosParedes.length || !dadosPersonalizar.length) {
     try { const dd = await lerDados(); if (dd.revestimentos) dadosRevestimentos = dd.revestimentos; if (dd.paredes) dadosParedes = dd.paredes; if (dd.personalizar && !dadosPersonalizar.length) dadosPersonalizar = dd.personalizar; if (Array.isArray(dd.personalizarAlteracoes) && !dadosAlteracoes.length) dadosAlteracoes = dd.personalizarAlteracoes; } catch (e) {}
   }
+  try { await _prevMigrar(); } catch (e) {}
   ctrlRenderVisao(); ctrlRenderLista(); ctrlRenderPrev();
 }
 
@@ -7302,11 +7304,38 @@ async function ctrlExportarPDF(modo) {
 }
 
 // ===== Previsão de pagamentos (azulejistas) =====
-function _prevEscolhas() { try { return JSON.parse(localStorage.getItem('prev_escolha') || '{}') || {}; } catch (e) { return {}; } }
-function prevToggle(ap, on) { const e = _prevEscolhas(); e[String(ap)] = !!on; try { localStorage.setItem('prev_escolha', JSON.stringify(e)); } catch (x) {} ctrlRenderPrev(); }
-// Pago por fora: valor já pago ao apartamento que não tem baixa no sistema (ex.: instalação excluída do controle). Guardado neste navegador.
-function _prevFora() { try { return JSON.parse(localStorage.getItem('prev_fora') || '{}') || {}; } catch (e) { return {}; } }
-function prevSetFora(ap, txt) { const e = _prevFora(), v = _cNum(txt); if (v > 0) e[String(ap)] = v; else delete e[String(ap)]; try { localStorage.setItem('prev_fora', JSON.stringify(e)); } catch (x) {} ctrlRenderPrev(); }
+// Escolhas da previsão ficam salvas na planilha (aba Previsao_Pagamentos), valem em qualquer aparelho.
+// tipo 'incluir': apto marcado como definido (valor sim/nao) · tipo 'parede': parede já paga fora do sistema (valor sim/nao)
+function _prevRecs() { return ctrl.previsao || []; }
+function _prevEscolhas() { const o = {}; _prevRecs().forEach(r => { if (r.tipo === 'incluir') o[String(r.apto)] = String(r.valor).toLowerCase() === 'sim'; }); return o; }
+function _prevForaSet(ap) { const st = new Set(); _prevRecs().forEach(r => { if (r.tipo === 'parede' && String(r.apto) === String(ap)) { if (String(r.valor).toLowerCase() === 'sim') st.add(String(r.chave)); else st.delete(String(r.chave)); } }); return st; }
+let _prevFila = Promise.resolve();
+function _prevSalvar(lote) {
+  ctrl.previsao = ctrl.previsao || [];
+  lote.forEach(r => { const k = ctrl.previsao.findIndex(x => String(x.id) === String(r.id)); if (k >= 0) ctrl.previsao[k] = { ...ctrl.previsao[k], ...r }; else ctrl.previsao.push({ ...r }); });
+  ctrlRenderPrev();
+  // uma gravação por vez, para não duplicar linhas se clicar rápido
+  _prevFila = _prevFila.then(async () => {
+    try { await apiPost('saveCtrlInst', { tipo: 'previsao', lote }); }
+    catch (e) { showToast('Não consegui salvar na planilha: ' + e.message + '. Confira se o Code.gs novo foi colado.', 'error'); await ctrlCarregar(); }
+  });
+  return _prevFila;
+}
+function prevToggle(ap, on) { return _prevSalvar([{ id: 'inc|' + ap, apto: String(ap), tipo: 'incluir', chave: '', valor: on ? 'sim' : 'nao' }]); }
+function prevParede(ap, chave, on) { return _prevSalvar([{ id: 'par|' + ap + '|' + chave, apto: String(ap), tipo: 'parede', chave, valor: on ? 'sim' : 'nao' }]); }
+function prevParedesTodas(ap, on) {
+  const a = _prevCalc().aptos.find(x => String(x.ap) === String(ap)); if (!a) return;
+  return _prevSalvar(a.linhas.map(l => ({ id: 'par|' + ap + '|' + l.chave, apto: String(ap), tipo: 'parede', chave: l.chave, valor: on ? 'sim' : 'nao' })));
+}
+// Quem já tinha marcado apartamentos no navegador (versão anterior) passa para a planilha uma única vez
+async function _prevMigrar() {
+  if (!window._prevSuportado) return;
+  let antigo = {}; try { antigo = JSON.parse(localStorage.getItem('prev_escolha') || '{}') || {}; } catch (e) {}
+  const ks = Object.keys(antigo); try { localStorage.removeItem('prev_fora'); } catch (e) {}
+  if (!ks.length) return;
+  if (!_prevRecs().some(r => r.tipo === 'incluir')) await _prevSalvar(ks.map(k => ({ id: 'inc|' + k, apto: String(k), tipo: 'incluir', chave: '', valor: antigo[k] ? 'sim' : 'nao' })));
+  try { localStorage.removeItem('prev_escolha'); } catch (e) {}
+}
 function prevDetalhe(ap) { window._prevAberto = window._prevAberto === String(ap) ? '' : String(ap); ctrlRenderPrev(); }
 function _prevChave(key, ap) {
   const r = String(key).startsWith(ap + '-') ? String(key).slice(String(ap).length + 1) : String(key);
@@ -7326,14 +7355,17 @@ function _prevCalc() {
       if (!v || !v.piso) return; const m2 = _cNum(v.m2); if (!(m2 > 0)) return;
       const rev = _revPorPiso(v.piso), taxa = rev ? _cValorRev(rev.id) : 0, c = _prevChave(key, ap);
       if (!taxa) semValor.add(rev ? rev.nome + (rev.tamanho ? ' ' + rev.tamanho : '') : '(revestimento não encontrado)');
-      linhas.push({ local: c.local, parede: c.parede, rev: rev ? rev.nome : '(não encontrado)', tamanho: rev ? (rev.tamanho || '') : '', m2, taxa, valor: m2 * taxa });
+      linhas.push({ chave: _altNormKey(key), local: c.local, parede: c.parede, rev: rev ? rev.nome : '(não encontrado)', tamanho: rev ? (rev.tamanho || '') : '', m2, taxa, valor: m2 * taxa });
     });
     const inst = ctrl.instalacao.filter(i => String(i.apto) === ap && !_cBool(i.arquivado)).map(i => ({ i, r: ctrlResumo(i) }));
-    const adit = inst.filter(x => _ctrlEhAditivo(x.i)).reduce((a, x) => a + x.r.total, 0), pagoAdit = inst.filter(x => _ctrlEhAditivo(x.i)).reduce((a, x) => a + x.r.pago, 0), pagoSist = inst.reduce((a, x) => a + x.r.pago, 0), fora = _cNum(_prevFora()[ap]), pago = pagoSist + fora, pagoInst = pago - pagoAdit;
+    const adit = inst.filter(x => _ctrlEhAditivo(x.i)).reduce((a, x) => a + x.r.total, 0), pagoAdit = inst.filter(x => _ctrlEhAditivo(x.i)).reduce((a, x) => a + x.r.pago, 0), pagoSist = inst.reduce((a, x) => a + x.r.pago, 0);
+    // paredes marcadas como "já pagas fora do sistema" (instalação sem baixa no controle): contam como pagas
+    const paid = _prevForaSet(ap); linhas.forEach(l => { l.paga = paid.has(l.chave); });
+    const fora = linhas.filter(l => l.paga).reduce((a, l) => a + l.valor, 0), pago = pagoSist + fora;
     const previsto = linhas.reduce((a, l) => a + l.valor, 0), m2 = linhas.reduce((a, l) => a + l.m2, 0);
     // O que já foi baixado em Pagamento Instalações é descontado: instalação com instalação, aditivo com aditivo
-    const faltaInst = Math.max(0, previsto - pagoInst), faltaAdit = Math.max(0, adit - pagoAdit), kRest = previsto > 0 ? faltaInst / previsto : 0;
-    linhas.forEach(l => { l.restante = l.valor * kRest; l.m2Rest = l.m2 * kRest; });
+    const previstoRest = previsto - fora, faltaInst = Math.max(0, previstoRest - (pagoSist - pagoAdit)), faltaAdit = Math.max(0, adit - pagoAdit), kRest = previstoRest > 0 ? faltaInst / previstoRest : 0;
+    linhas.forEach(l => { l.restante = l.paga ? 0 : l.valor * kRest; l.m2Rest = l.paga ? 0 : l.m2 * kRest; });
     const conf = porAp[ap].conf; return { ap, cliente: p.cliente || '', conf, linhas, semValor: [...semValor], m2, previsto, adit, pago, fora, faltaInst, faltaAdit, falta: faltaInst + faltaAdit, incluido: ap in esc ? !!esc[ap] : conf };
   });
   const inc = aptos.filter(a => a.incluido), rev = {};
@@ -7350,12 +7382,12 @@ function ctrlRenderPrev() {
   const th = (t, r) => `<th style="text-align:${r ? 'right' : 'left'};padding:8px 12px;font-size:11px;color:var(--text3);text-transform:uppercase">${t}</th>`;
   el.innerHTML = `
     <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px">${card('Ainda a pagar', _cBRL(d.falta), 'var(--warn)')}${card('Previsto de instalação', _cBRL(d.previsto))}${card('Aditivos lançados', _cBRL(d.adit))}${card('Já pago (descontado)', _cBRL(d.pago), 'var(--accent)')}</div>
-    <div style="font-size:12px;color:var(--text2);background:var(--surface2);border-radius:10px;padding:10px 14px;margin-bottom:14px;line-height:1.6"><b>Como ler:</b> <b>Previsto</b> = m² de cada parede escolhida × valor de instalação por m². <b>Aditivos</b> = extras já lançados no Pagamento Instalações. <b>Já pago</b> = o que já recebeu baixa em Pagamento Instalações (apartamentos anteriores incluídos). <b>A pagar</b> = o que ainda falta pagar = (Previsto − já pago da instalação) + (Aditivos − já pago dos aditivos). Apartamento já quitado fica com R$ 0,00. <b>Pago por fora</b> = o que já foi pago mas não tem baixa no sistema (por exemplo, apartamento excluído do controle): digite o valor na linha do apartamento e ele entra no Já pago e é descontado. Esse campo fica salvo neste navegador.</div>
+    <div style="font-size:12px;color:var(--text2);background:var(--surface2);border-radius:10px;padding:10px 14px;margin-bottom:14px;line-height:1.6"><b>Como ler:</b> <b>Previsto</b> = m² de cada parede escolhida × valor de instalação por m². <b>Aditivos</b> = extras já lançados no Pagamento Instalações. <b>Já pago</b> = o que já recebeu baixa em Pagamento Instalações (apartamentos anteriores incluídos). <b>A pagar</b> = o que ainda falta pagar = (Previsto − já pago da instalação) + (Aditivos − já pago dos aditivos). Apartamento já quitado fica com R$ 0,00. <b>Pago por fora</b> = valor das paredes que você marcou como já pagas fora do sistema (por exemplo, instalação excluída do controle). Clique no apartamento para marcar as paredes: elas entram no Já pago e saem do A pagar. Tudo fica salvo na planilha.</div>
     ${d.semValor.length ? `<div style="background:#fff4e5;border:1px solid #f0c987;border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:13px"><b>Atenção:</b> estes revestimentos ainda não têm valor na Tabela de valores e ficaram com R$ 0,00 na previsão: <b>${d.semValor.map(_cEsc).join(', ')}</b>. Preencha em Pagamento Instalações → Tabela de valores.</div>` : ''}
     <div style="font-size:12px;color:var(--text3);margin-bottom:8px"><b>${d.inc.length} de ${d.aptos.length}</b> apartamentos na previsão. Marque a caixinha dos apartamentos que estão com a personalização definida. Os que já têm orçamento confirmado vêm marcados, os pendentes vêm desmarcados. Clique no apartamento para ver as paredes.</div>
     <div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;overflow:hidden;margin-bottom:22px"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:var(--surface2)"><th style="width:34px"></th>${th('Apto')}${th('Cliente')}${th('Orçamento')}${th('m²', 1)}${th('Previsto', 1)}${th('Aditivos', 1)}${th('Já pago', 1)}${th('Pago por fora', 1)}${th('A pagar', 1)}</tr></thead><tbody>
-    ${d.aptos.map(a => `<tr style="border-top:1px solid var(--border);${a.incluido ? '' : 'opacity:.45'}"><td style="padding:8px 12px"><input type="checkbox" ${a.incluido ? 'checked' : ''} onchange="prevToggle('${_cEsc(a.ap)}',this.checked)"></td><td style="padding:8px 12px;cursor:pointer" onclick="prevDetalhe('${_cEsc(a.ap)}')"><b>${_cEsc(a.ap)}</b></td><td style="padding:8px 12px;cursor:pointer" onclick="prevDetalhe('${_cEsc(a.ap)}')">${_cEsc(a.cliente)}${a.semValor.length ? ' <span class="badge badge-warn">sem valor</span>' : ''}${a.falta <= 0 && a.pago > 0 ? ' <span class="badge badge-green">quitado</span>' : ''}</td><td style="padding:8px 12px">${a.conf ? '<span class="badge badge-green">Confirmado</span>' : '<span class="badge badge-info">Pendente</span>'}</td><td style="padding:8px 12px;text-align:right">${_cM2(a.m2)}</td><td style="padding:8px 12px;text-align:right">${_cBRL(a.previsto)}</td><td style="padding:8px 12px;text-align:right">${a.adit ? _cBRL(a.adit) : '—'}</td><td style="padding:8px 12px;text-align:right">${a.pago ? _cBRL(a.pago) : '—'}</td><td style="padding:4px 12px;text-align:right"><input type="text" inputmode="decimal" value="${a.fora ? _cM2(a.fora) : ''}" placeholder="0,00" title="Valor já pago a este apartamento sem baixa no sistema" onchange="prevSetFora('${_cEsc(a.ap)}',this.value)" style="width:92px;text-align:right;padding:5px 8px;border:1px solid var(--border);border-radius:6px;font-size:12px;background:var(--surface)"></td><td style="padding:8px 12px;text-align:right;font-weight:700">${_cBRL(a.falta)}</td></tr>
-      ${window._prevAberto === a.ap ? `<tr><td></td><td colspan="9" style="padding:4px 12px 14px"><table style="width:100%;border-collapse:collapse;font-size:12px;color:var(--text2)"><tr style="color:var(--text3)"><td>Ambiente</td><td>Parede</td><td>Revestimento</td><td style="text-align:right">m²</td><td style="text-align:right">R$/m²</td><td style="text-align:right">Valor</td></tr>${a.linhas.map(l => `<tr style="border-top:1px dotted var(--border)"><td>${_cEsc(l.local)}</td><td>${_cEsc(l.parede)}</td><td>${_cEsc(l.rev)} ${_cEsc(l.tamanho)}</td><td style="text-align:right">${_cM2(l.m2)}</td><td style="text-align:right">${l.taxa ? _cBRL(l.taxa) : '<span style="color:var(--warn)">sem valor</span>'}</td><td style="text-align:right">${_cBRL(l.valor)}</td></tr>`).join('')}</table></td></tr>` : ''}`).join('')}
+    ${d.aptos.map(a => `<tr style="border-top:1px solid var(--border);${a.incluido ? '' : 'opacity:.45'}"><td style="padding:8px 12px"><input type="checkbox" ${a.incluido ? 'checked' : ''} onchange="prevToggle('${_cEsc(a.ap)}',this.checked)"></td><td style="padding:8px 12px;cursor:pointer" onclick="prevDetalhe('${_cEsc(a.ap)}')"><b>${_cEsc(a.ap)}</b></td><td style="padding:8px 12px;cursor:pointer" onclick="prevDetalhe('${_cEsc(a.ap)}')">${_cEsc(a.cliente)}${a.semValor.length ? ' <span class="badge badge-warn">sem valor</span>' : ''}${a.falta <= 0 && a.pago > 0 ? ' <span class="badge badge-green">quitado</span>' : ''}</td><td style="padding:8px 12px">${a.conf ? '<span class="badge badge-green">Confirmado</span>' : '<span class="badge badge-info">Pendente</span>'}</td><td style="padding:8px 12px;text-align:right">${_cM2(a.m2)}</td><td style="padding:8px 12px;text-align:right">${_cBRL(a.previsto)}</td><td style="padding:8px 12px;text-align:right">${a.adit ? _cBRL(a.adit) : '—'}</td><td style="padding:8px 12px;text-align:right">${a.pago ? _cBRL(a.pago) : '—'}</td><td style="padding:8px 12px;text-align:right">${a.fora ? _cBRL(a.fora) : '—'}</td><td style="padding:8px 12px;text-align:right;font-weight:700">${_cBRL(a.falta)}</td></tr>
+      ${window._prevAberto === a.ap ? `<tr><td></td><td colspan="9" style="padding:4px 12px 14px"><div style="font-size:12px;color:var(--text2);margin:2px 0 8px">Marque as paredes que <b>já foram feitas e pagas fora do sistema</b> (sem baixa no controle): elas saem do A pagar. <a href="#" onclick="prevParedesTodas('${_cEsc(a.ap)}',true);return false">marcar todas</a> · <a href="#" onclick="prevParedesTodas('${_cEsc(a.ap)}',false);return false">limpar</a></div><table style="width:100%;border-collapse:collapse;font-size:12px;color:var(--text2)"><tr style="color:var(--text3)"><td style="width:60px">Já pago</td><td>Ambiente</td><td>Parede</td><td>Revestimento</td><td style="text-align:right">m²</td><td style="text-align:right">R$/m²</td><td style="text-align:right">Valor</td></tr>${a.linhas.map(l => `<tr style="border-top:1px dotted var(--border);${l.paga ? 'opacity:.5' : ''}"><td><input type="checkbox" ${l.paga ? 'checked' : ''} data-k="${_cEsc(l.chave)}" onchange="prevParede('${_cEsc(a.ap)}',this.dataset.k,this.checked)"></td><td>${_cEsc(l.local)}</td><td>${_cEsc(l.parede)}</td><td>${_cEsc(l.rev)} ${_cEsc(l.tamanho)}</td><td style="text-align:right">${_cM2(l.m2)}</td><td style="text-align:right">${l.taxa ? _cBRL(l.taxa) : '<span style="color:var(--warn)">sem valor</span>'}</td><td style="text-align:right">${_cBRL(l.valor)}</td></tr>`).join('')}</table></td></tr>` : ''}`).join('')}
     <tr style="border-top:2px solid var(--text1,#222);background:var(--surface2);font-weight:700"><td></td><td colspan="3" style="padding:10px 12px">TOTAL</td><td style="padding:10px 12px;text-align:right">${_cM2(d.m2)}</td><td style="padding:10px 12px;text-align:right">${_cBRL(d.previsto)}</td><td style="padding:10px 12px;text-align:right">${_cBRL(d.adit)}</td><td style="padding:10px 12px;text-align:right">${_cBRL(d.pago)}</td><td style="padding:10px 12px;text-align:right">${d.fora ? _cBRL(d.fora) : '—'}</td><td style="padding:10px 12px;text-align:right">${_cBRL(d.falta)}</td></tr></tbody></table></div>
     <div style="font-size:14px;font-weight:700;margin-bottom:8px">Por revestimento</div>
     <div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;overflow:hidden"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:var(--surface2)">${th('Revestimento')}${th('m² total', 1)}${th('R$/m²', 1)}${th('Valor total', 1)}${th('A pagar', 1)}</tr></thead><tbody>
@@ -7370,8 +7402,8 @@ async function prevExportarExcel() {
   d.inc.forEach(a => resumo.push([a.ap, a.cliente, a.conf ? 'Confirmado' : 'Pendente', r2(a.m2), r2(a.previsto), r2(a.adit), r2(a.pago), r2(a.fora), r2(a.falta)]));
   resumo.push([], ['TOTAL', '', '', r2(d.m2), r2(d.previsto), r2(d.adit), r2(d.pago), r2(d.fora), r2(d.falta)]);
   const ws1 = XLSX.utils.aoa_to_sheet(resumo); ws1['!cols'] = [{ wch: 8 }, { wch: 34 }, { wch: 13 }, { wch: 10 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 18 }, { wch: 16 }]; XLSX.utils.book_append_sheet(wb, ws1, 'Resumo');
-  const det = [['Apto', 'Cliente', 'Ambiente', 'Parede', 'Revestimento', 'Tamanho', 'm²', 'R$/m²', 'Valor total (R$)', 'A pagar (R$)']];
-  d.inc.forEach(a => a.linhas.forEach(l => det.push([a.ap, a.cliente, l.local, l.parede, l.rev, l.tamanho, r2(l.m2), r2(l.taxa), r2(l.valor), r2(l.restante)])));
+  const det = [['Apto', 'Cliente', 'Ambiente', 'Parede', 'Revestimento', 'Tamanho', 'm²', 'R$/m²', 'Valor total (R$)', 'A pagar (R$)', 'Pago por fora']];
+  d.inc.forEach(a => a.linhas.forEach(l => det.push([a.ap, a.cliente, l.local, l.parede, l.rev, l.tamanho, r2(l.m2), r2(l.taxa), r2(l.valor), r2(l.restante), l.paga ? 'Sim' : ''])));
   const ws2 = XLSX.utils.aoa_to_sheet(det); ws2['!cols'] = [{ wch: 8 }, { wch: 30 }, { wch: 22 }, { wch: 22 }, { wch: 30 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 16 }, { wch: 16 }]; XLSX.utils.book_append_sheet(wb, ws2, 'Por apartamento');
   const pr = [['Revestimento', 'Tamanho', 'm² total', 'R$/m²', 'Valor total (R$)', 'A pagar (R$)']]; d.porRev.forEach(r => pr.push([r.rev, r.tamanho, r2(r.m2), r2(r.taxa), r2(r.valor), r2(r.falta)])); pr.push([], ['Instalação', '', r2(d.m2), '', r2(d.previsto), r2(d.faltaInst)], ['Aditivos', '', '', '', r2(d.adit), r2(d.faltaAdit)], ['TOTAL', '', '', '', r2(d.previsto + d.adit), r2(d.falta)]);
   const ws3 = XLSX.utils.aoa_to_sheet(pr); ws3['!cols'] = [{ wch: 34 }, { wch: 10 }, { wch: 12 }, { wch: 10 }, { wch: 16 }, { wch: 16 }]; XLSX.utils.book_append_sheet(wb, ws3, 'Por revestimento');
