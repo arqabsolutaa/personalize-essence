@@ -3033,6 +3033,10 @@ try { aplicarTema(JSON.parse(localStorage.getItem(TEMA_KEY) || 'null')); } catch
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>
       Pagamento Instalações
     </button>
+    <button class="nav-btn" onclick="showScreen('ctrlprev')" id="nav-ctrlprev">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M8 14h3M8 17h6"/></svg>
+      Previsão de pagamentos
+    </button>
     </div>
     <div id="nav-group-vistorias" style="display:none">
     <div class="side-area">Termos e Vistorias</div>
@@ -3933,6 +3937,18 @@ try { aplicarTema(JSON.parse(localStorage.getItem(TEMA_KEY) || 'null')); } catch
     <div class="page-header-left"><h1>Visão Geral</h1><p>Instalações: total, quanto já foi pago e o que falta pagar</p></div>
   </div>
   <div class="page-content" id="ctrlvisao-conteudo"><div class="empty-state"><strong>Carregando...</strong></div></div>
+</div>
+
+<div id="ctrlprev-screen" class="screen">
+  <div class="page-header">
+    <div class="page-header-left"><h1>Previsão de pagamentos</h1><p>Quanto vamos pagar aos azulejistas pelas personalizações já definidas (orçamento confirmado)</p></div>
+    <div class="header-actions">
+      <button class="btn btn-secondary" onclick="ctrlCarregar(true)">↻ Atualizar</button>
+      <button class="btn btn-secondary" id="btn-prev-xlsx" onclick="prevExportarExcel()">Exportar Excel</button>
+      <button class="btn btn-primary" id="btn-prev-pdf2" onclick="prevExportarPDF()">Exportar PDF</button>
+    </div>
+  </div>
+  <div class="page-content" id="ctrlprev-conteudo"><div class="empty-state"><strong>Carregando...</strong></div></div>
 </div>
 
 <div id="ctrlpagto-screen" class="screen">
@@ -6973,10 +6989,10 @@ async function ctrlCarregar(forcar) {
     _ctrlCarregado = true;
     if (forcar) showToast('Dados atualizados da planilha', 'success');
   } catch (e) { showToast('Não consegui carregar o Controle: ' + e.message, 'error'); }
-  if (!dadosRevestimentos.length || !dadosParedes.length) {
-    try { const dd = await lerDados(); if (dd.revestimentos) dadosRevestimentos = dd.revestimentos; if (dd.paredes) dadosParedes = dd.paredes; } catch (e) {}
+  if (!dadosRevestimentos.length || !dadosParedes.length || !dadosPersonalizar.length) {
+    try { const dd = await lerDados(); if (dd.revestimentos) dadosRevestimentos = dd.revestimentos; if (dd.paredes) dadosParedes = dd.paredes; if (dd.personalizar && !dadosPersonalizar.length) dadosPersonalizar = dd.personalizar; if (Array.isArray(dd.personalizarAlteracoes) && !dadosAlteracoes.length) dadosAlteracoes = dd.personalizarAlteracoes; } catch (e) {}
   }
-  ctrlRenderVisao(); ctrlRenderLista();
+  ctrlRenderVisao(); ctrlRenderLista(); ctrlRenderPrev();
 }
 
 // Resumo de uma instalação: quanto cada pessoa recebe, quanto já recebeu, status
@@ -7285,6 +7301,109 @@ async function ctrlExportarPDF(modo) {
   if (btn) { btn.disabled = false; btn.textContent = rot; }
 }
 
+// ===== Previsão de pagamentos (azulejistas) =====
+function _prevExcl() { try { return new Set(JSON.parse(localStorage.getItem('prev_excl') || '[]')); } catch (e) { return new Set(); } }
+function prevToggle(ap, on) { const ex = _prevExcl(); if (on) ex.delete(String(ap)); else ex.add(String(ap)); try { localStorage.setItem('prev_excl', JSON.stringify([...ex])); } catch (e) {} ctrlRenderPrev(); }
+function prevDetalhe(ap) { window._prevAberto = window._prevAberto === String(ap) ? '' : String(ap); ctrlRenderPrev(); }
+function _prevChave(key, ap) {
+  const r = String(key).startsWith(ap + '-') ? String(key).slice(String(ap).length + 1) : String(key);
+  const m = r.match(/^(.*)-([^-]*)-(\d+)$/); return m ? { local: m[1].trim(), parede: m[2].trim() } : { local: r, parede: '' };
+}
+// Calcula a previsão: orçamento confirmado de cada apto (com alterações) x valor de instalação por m²
+function _prevCalc() {
+  const conf = _listaPersAlt().filter(p => String(p.status) === 'confirmado' && String(p.arquivado || '').toLowerCase() !== 'true');
+  const porAp = {};
+  conf.forEach(p => { const k = String(p.ap), ts = parseInt((String(p.id).match(/_(\d+)_/) || [])[1]) || 0; if (!porAp[k] || ts > porAp[k].ts) porAp[k] = { p, ts }; });
+  const excl = _prevExcl();
+  const aptos = Object.keys(porAp).sort((a, b) => (parseInt(a) - parseInt(b)) || a.localeCompare(b)).map(ap => {
+    const p = porAp[ap].p, sel = _selecoesEfetivas(p), linhas = [], semValor = new Set();
+    Object.entries(sel).forEach(([key, v]) => {
+      if (!v || !v.piso) return; const m2 = _cNum(v.m2); if (!(m2 > 0)) return;
+      const rev = _revPorPiso(v.piso), taxa = rev ? _cValorRev(rev.id) : 0, c = _prevChave(key, ap);
+      if (!taxa) semValor.add(rev ? rev.nome + (rev.tamanho ? ' ' + rev.tamanho : '') : '(revestimento não encontrado)');
+      linhas.push({ local: c.local, parede: c.parede, rev: rev ? rev.nome : '(não encontrado)', tamanho: rev ? (rev.tamanho || '') : '', m2, taxa, valor: m2 * taxa });
+    });
+    const inst = ctrl.instalacao.filter(i => String(i.apto) === ap && !_cBool(i.arquivado)).map(i => ({ i, r: ctrlResumo(i) }));
+    const adit = inst.filter(x => _ctrlEhAditivo(x.i)).reduce((a, x) => a + x.r.total, 0), pago = inst.reduce((a, x) => a + x.r.pago, 0);
+    const previsto = linhas.reduce((a, l) => a + l.valor, 0), m2 = linhas.reduce((a, l) => a + l.m2, 0);
+    return { ap, cliente: p.cliente || '', linhas, semValor: [...semValor], m2, previsto, adit, pago, falta: Math.max(0, previsto + adit - pago), incluido: !excl.has(ap) };
+  });
+  const inc = aptos.filter(a => a.incluido), rev = {};
+  inc.forEach(a => a.linhas.forEach(l => { const k = l.rev + '|' + l.tamanho + '|' + l.taxa, o = rev[k] = rev[k] || { rev: l.rev, tamanho: l.tamanho, taxa: l.taxa, m2: 0, valor: 0 }; o.m2 += l.m2; o.valor += l.valor; }));
+  const sum = f => inc.reduce((a, x) => a + f(x), 0);
+  return { aptos, inc, porRev: Object.values(rev).sort((a, b) => b.valor - a.valor), m2: sum(a => a.m2), previsto: sum(a => a.previsto), adit: sum(a => a.adit), pago: sum(a => a.pago), falta: sum(a => a.falta),
+    semValor: [...new Set(inc.flatMap(a => a.semValor))] };
+}
+function ctrlRenderPrev() {
+  const el = document.getElementById('ctrlprev-conteudo'); if (!el) return;
+  const d = _prevCalc();
+  if (!d.aptos.length) { el.innerHTML = '<div class="empty-state"><strong>Nenhum apartamento com orçamento confirmado</strong><p>Quando um orçamento de revestimento for confirmado, ele entra aqui.</p></div>'; return; }
+  const card = (l, v, c) => `<div style="flex:1;min-width:150px;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px 16px"><div style="font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px">${l}</div><div style="font-size:20px;font-weight:700;margin-top:4px;${c ? 'color:' + c : ''}">${v}</div></div>`;
+  const th = (t, r) => `<th style="text-align:${r ? 'right' : 'left'};padding:8px 12px;font-size:11px;color:var(--text3);text-transform:uppercase">${t}</th>`;
+  el.innerHTML = `
+    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px">${card('Previsto de instalação', _cBRL(d.previsto))}${card('Aditivos lançados', _cBRL(d.adit))}${card('Já pago', _cBRL(d.pago), 'var(--accent)')}${card('A pagar', _cBRL(d.falta), 'var(--warn)')}</div>
+    ${d.semValor.length ? `<div style="background:#fff4e5;border:1px solid #f0c987;border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:13px"><b>Atenção:</b> estes revestimentos ainda não têm valor na Tabela de valores e ficaram com R$ 0,00 na previsão: <b>${d.semValor.map(_cEsc).join(', ')}</b>. Preencha em Pagamento Instalações → Tabela de valores.</div>` : ''}
+    <div style="font-size:12px;color:var(--text3);margin-bottom:8px">${d.inc.length} de ${d.aptos.length} apartamentos na previsão · desmarque o que não quiser contar · clique no apartamento para ver as paredes</div>
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;overflow:hidden;margin-bottom:22px"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:var(--surface2)"><th style="width:34px"></th>${th('Apto')}${th('Cliente')}${th('m²', 1)}${th('Previsto', 1)}${th('Aditivos', 1)}${th('Já pago', 1)}${th('A pagar', 1)}</tr></thead><tbody>
+    ${d.aptos.map(a => `<tr style="border-top:1px solid var(--border);${a.incluido ? '' : 'opacity:.45'}"><td style="padding:8px 12px"><input type="checkbox" ${a.incluido ? 'checked' : ''} onchange="prevToggle('${_cEsc(a.ap)}',this.checked)"></td><td style="padding:8px 12px;cursor:pointer" onclick="prevDetalhe('${_cEsc(a.ap)}')"><b>${_cEsc(a.ap)}</b></td><td style="padding:8px 12px;cursor:pointer" onclick="prevDetalhe('${_cEsc(a.ap)}')">${_cEsc(a.cliente)}${a.semValor.length ? ' <span class="badge badge-warn">sem valor</span>' : ''}</td><td style="padding:8px 12px;text-align:right">${_cM2(a.m2)}</td><td style="padding:8px 12px;text-align:right">${_cBRL(a.previsto)}</td><td style="padding:8px 12px;text-align:right">${a.adit ? _cBRL(a.adit) : '—'}</td><td style="padding:8px 12px;text-align:right">${a.pago ? _cBRL(a.pago) : '—'}</td><td style="padding:8px 12px;text-align:right;font-weight:700">${_cBRL(a.falta)}</td></tr>
+      ${window._prevAberto === a.ap ? `<tr><td></td><td colspan="7" style="padding:4px 12px 14px"><table style="width:100%;border-collapse:collapse;font-size:12px;color:var(--text2)"><tr style="color:var(--text3)"><td>Ambiente</td><td>Parede</td><td>Revestimento</td><td style="text-align:right">m²</td><td style="text-align:right">R$/m²</td><td style="text-align:right">Valor</td></tr>${a.linhas.map(l => `<tr style="border-top:1px dotted var(--border)"><td>${_cEsc(l.local)}</td><td>${_cEsc(l.parede)}</td><td>${_cEsc(l.rev)} ${_cEsc(l.tamanho)}</td><td style="text-align:right">${_cM2(l.m2)}</td><td style="text-align:right">${l.taxa ? _cBRL(l.taxa) : '<span style="color:var(--warn)">sem valor</span>'}</td><td style="text-align:right">${_cBRL(l.valor)}</td></tr>`).join('')}</table></td></tr>` : ''}`).join('')}
+    <tr style="border-top:2px solid var(--text1,#222);background:var(--surface2);font-weight:700"><td></td><td colspan="2" style="padding:10px 12px">TOTAL</td><td style="padding:10px 12px;text-align:right">${_cM2(d.m2)}</td><td style="padding:10px 12px;text-align:right">${_cBRL(d.previsto)}</td><td style="padding:10px 12px;text-align:right">${_cBRL(d.adit)}</td><td style="padding:10px 12px;text-align:right">${_cBRL(d.pago)}</td><td style="padding:10px 12px;text-align:right">${_cBRL(d.falta)}</td></tr></tbody></table></div>
+    <div style="font-size:14px;font-weight:700;margin-bottom:8px">Por revestimento</div>
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;overflow:hidden"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:var(--surface2)">${th('Revestimento')}${th('m²', 1)}${th('R$/m²', 1)}${th('Valor', 1)}</tr></thead><tbody>
+    ${d.porRev.map(r => `<tr style="border-top:1px solid var(--border)"><td style="padding:8px 12px">${_cEsc(r.rev)} ${_cEsc(r.tamanho)}</td><td style="padding:8px 12px;text-align:right">${_cM2(r.m2)}</td><td style="padding:8px 12px;text-align:right">${r.taxa ? _cBRL(r.taxa) : '<span style="color:var(--warn)">sem valor</span>'}</td><td style="padding:8px 12px;text-align:right;font-weight:600">${_cBRL(r.valor)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+async function prevExportarExcel() {
+  const d = _prevCalc(); if (!d.inc.length) { showToast('Nenhum apartamento marcado na previsão', 'error'); return; }
+  if (!window.XLSX) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+  const r2 = v => Math.round(v * 100) / 100, wb = XLSX.utils.book_new();
+  const resumo = [['Previsão de pagamentos · Azulejistas · Essence Residence'], ['Posição em ' + _cHoje()], [], ['Apto', 'Cliente', 'm²', 'Previsto (R$)', 'Aditivos (R$)', 'Já pago (R$)', 'A pagar (R$)']];
+  d.inc.forEach(a => resumo.push([a.ap, a.cliente, r2(a.m2), r2(a.previsto), r2(a.adit), r2(a.pago), r2(a.falta)]));
+  resumo.push([], ['TOTAL', '', r2(d.m2), r2(d.previsto), r2(d.adit), r2(d.pago), r2(d.falta)]);
+  const ws1 = XLSX.utils.aoa_to_sheet(resumo); ws1['!cols'] = [{ wch: 8 }, { wch: 34 }, { wch: 10 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 16 }]; XLSX.utils.book_append_sheet(wb, ws1, 'Resumo');
+  const det = [['Apto', 'Cliente', 'Ambiente', 'Parede', 'Revestimento', 'Tamanho', 'm²', 'R$/m²', 'Valor (R$)']];
+  d.inc.forEach(a => a.linhas.forEach(l => det.push([a.ap, a.cliente, l.local, l.parede, l.rev, l.tamanho, r2(l.m2), r2(l.taxa), r2(l.valor)])));
+  const ws2 = XLSX.utils.aoa_to_sheet(det); ws2['!cols'] = [{ wch: 8 }, { wch: 30 }, { wch: 22 }, { wch: 22 }, { wch: 30 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 14 }]; XLSX.utils.book_append_sheet(wb, ws2, 'Por apartamento');
+  const pr = [['Revestimento', 'Tamanho', 'm² total', 'R$/m²', 'Valor (R$)']]; d.porRev.forEach(r => pr.push([r.rev, r.tamanho, r2(r.m2), r2(r.taxa), r2(r.valor)])); pr.push([], ['TOTAL', '', r2(d.m2), '', r2(d.previsto)]);
+  const ws3 = XLSX.utils.aoa_to_sheet(pr); ws3['!cols'] = [{ wch: 34 }, { wch: 10 }, { wch: 12 }, { wch: 10 }, { wch: 16 }]; XLSX.utils.book_append_sheet(wb, ws3, 'Por revestimento');
+  XLSX.writeFile(wb, 'Previsao_Pagamentos_Azulejistas_' + _cHoje().replace(/\//g, '-') + '.xlsx');
+  showToast('Excel gerado!', 'success');
+}
+async function prevExportarPDF() {
+  const b = document.getElementById('btn-prev-pdf2'); if (b) { b.disabled = true; b.textContent = 'Gerando…'; }
+  try {
+    const J = getJsPDF(); if (!J) throw new Error('Biblioteca de PDF não carregou');
+    const d = _prevCalc(); if (!d.inc.length) throw new Error('Nenhum apartamento marcado na previsão');
+    const fmt = v => 'R$ ' + v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), m2f = v => v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const doc = new J({ unit: 'mm', format: 'a4' }), W = 210, ml = 16, mr = 16, CW = W - ml - mr, INK = [31,36,33], G1 = [107,107,102], G2 = [150,150,145], LN = [226,226,222], BG = [244,244,241];
+    let y = 0;
+    const cab = () => { doc.setFont('helvetica','bold'); doc.setFontSize(7); doc.setTextColor(...G1); doc.text('PREVISÃO DE PAGAMENTOS · AZULEJISTAS · ESSENCE RESIDENCE', ml, 14, { charSpace: 0.8 }); doc.setFont('helvetica','normal'); doc.text(_cHoje(), W - mr, 14, { align: 'right' }); doc.setDrawColor(...INK); doc.setLineWidth(0.5); doc.line(ml, 17, W - mr, 17); y = 27; };
+    const nova = h => { if (y + h > 280) { doc.addPage(); cab(); } };
+    const cabTab = cols => { doc.setFont('helvetica','bold'); doc.setFontSize(7); doc.setTextColor(...G2); cols.forEach(c => doc.text(c.t, c.x, y, c.r ? { align: 'right' } : undefined)); y += 2; doc.setDrawColor(...INK); doc.setLineWidth(0.4); doc.line(ml, y, W - mr, y); y += 6; };
+    cab();
+    doc.setFont('helvetica','normal'); doc.setFontSize(11); doc.setTextColor(...G1); doc.text('Previsão de pagamento aos azulejistas', ml, y); y += 12;
+    doc.setFont('helvetica','bold'); doc.setFontSize(30); doc.setTextColor(...INK); doc.text(fmt(d.previsto + d.adit), ml, y);
+    doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.setTextColor(...G1); doc.text('previsto de instalação' + (d.adit ? ' + aditivos' : '') + ' · ' + d.inc.length + ' apartamentos · ' + m2f(d.m2) + ' m²', ml, y + 7); y += 15;
+    doc.setFillColor(...BG); doc.roundedRect(ml, y, CW, 15, 2, 2, 'F');
+    [['PREVISTO', fmt(d.previsto), 5], ['ADITIVOS', fmt(d.adit), 52], ['JÁ PAGO', fmt(d.pago), 99], ['A PAGAR', fmt(d.falta), 146]].forEach(([l, v, x]) => { doc.setFont('helvetica','bold'); doc.setFontSize(6.5); doc.setTextColor(...G1); doc.text(l, ml + x, y + 5.5); doc.setFontSize(10); doc.setTextColor(...INK); doc.text(v, ml + x, y + 11); }); y += 24;
+    if (d.semValor.length) { doc.setFont('helvetica','bold'); doc.setFontSize(8.5); doc.setTextColor(168,50,40); const aw = doc.splitTextToSize('Atenção: sem valor na tabela de instalação (contados como R$ 0,00): ' + d.semValor.join(', '), CW); doc.text(aw, ml, y); y += aw.length * 4 + 6; }
+    doc.setFont('helvetica','bold'); doc.setFontSize(11); doc.setTextColor(...INK); doc.text('Por apartamento', ml, y); y += 7;
+    cabTab([{ t: 'APTO', x: ml }, { t: 'CLIENTE', x: ml + 16 }, { t: 'M²', x: ml + 90, r: 1 }, { t: 'PREVISTO', x: ml + 116, r: 1 }, { t: 'ADITIVOS', x: ml + 142, r: 1 }, { t: 'A PAGAR', x: W - mr, r: 1 }]);
+    d.inc.forEach(a => { nova(9); doc.setFont('helvetica','bold'); doc.setFontSize(10); doc.setTextColor(...INK); doc.text(a.ap, ml, y); doc.setFont('helvetica','normal'); doc.setFontSize(9.5); doc.text(doc.splitTextToSize(a.cliente || '—', 62)[0], ml + 16, y);
+      doc.setTextColor(...G1); doc.text(m2f(a.m2), ml + 90, y, { align: 'right' }); doc.setTextColor(...INK); doc.text(fmt(a.previsto), ml + 116, y, { align: 'right' }); doc.text(a.adit ? fmt(a.adit) : '—', ml + 142, y, { align: 'right' });
+      doc.setFont('helvetica','bold'); doc.text(fmt(a.falta), W - mr, y, { align: 'right' }); y += 2.5; doc.setDrawColor(...LN); doc.setLineWidth(0.2); doc.line(ml, y, W - mr, y); y += 5.5; });
+    nova(14); doc.setFillColor(...INK); doc.rect(ml, y, CW, 11, 'F'); doc.setTextColor(255,255,255); doc.setFont('helvetica','bold'); doc.setFontSize(8); doc.text('TOTAL A PAGAR', ml + 5, y + 7, { charSpace: 1 }); doc.setFontSize(12); doc.text(fmt(d.falta), W - mr - 5, y + 7.3, { align: 'right' }); y += 11;
+    doc.addPage(); cab();
+    doc.setFont('helvetica','bold'); doc.setFontSize(18); doc.setTextColor(...INK); doc.text('Por revestimento', ml, y); y += 6;
+    doc.setFont('helvetica','normal'); doc.setFontSize(9.5); doc.setTextColor(...G1); doc.text('Onde está o custo: m² e valor de instalação de cada revestimento.', ml, y); y += 10;
+    cabTab([{ t: 'REVESTIMENTO', x: ml }, { t: 'M²', x: ml + 118, r: 1 }, { t: 'R$/M²', x: ml + 144, r: 1 }, { t: 'VALOR', x: W - mr, r: 1 }]);
+    d.porRev.forEach(r => { nova(9); doc.setFont('helvetica','normal'); doc.setFontSize(9.5); doc.setTextColor(...INK); doc.text(doc.splitTextToSize((r.rev + ' ' + r.tamanho).trim(), 100)[0], ml, y); doc.setTextColor(...G1); doc.text(m2f(r.m2), ml + 118, y, { align: 'right' }); doc.text(r.taxa ? fmt(r.taxa) : 'sem valor', ml + 144, y, { align: 'right' });
+      doc.setFont('helvetica','bold'); doc.setTextColor(...INK); doc.text(fmt(r.valor), W - mr, y, { align: 'right' }); y += 2.5; doc.setDrawColor(...LN); doc.setLineWidth(0.2); doc.line(ml, y, W - mr, y); y += 5.5; });
+    const n = doc.getNumberOfPages(); for (let k = 1; k <= n; k++) { doc.setPage(k); doc.setFont('helvetica','normal'); doc.setFontSize(7.5); doc.setTextColor(...G2); doc.text('Absoluta Construtora e Incorporadora', ml, 289); doc.text('Pág. ' + k + ' / ' + n, W - mr, 289, { align: 'right' }); }
+    doc.save('Previsao_Pagamentos_Azulejistas_' + _cHoje().replace(/\//g, '-') + '.pdf'); showToast('PDF gerado!', 'success');
+  } catch (e) { showToast('Erro ao gerar PDF: ' + e.message, 'error'); }
+  if (b) { b.disabled = false; b.textContent = 'Exportar PDF'; }
+}
+
 async function ctrlArquivar(id, arq) { try { await apiPost('saveCtrlInst', { tipo: 'instalacao', registro: { id, arquivado: String(arq) } }); await ctrlCarregar(); } catch (e) { showToast('Erro: ' + e.message, 'error'); } }
 async function ctrlExcluir(id) {
   const i = ctrl.instalacao.find(x => String(x.id) === String(id)); if (!i) return;
@@ -7497,7 +7616,7 @@ function showScreen(name) {
   }
   try { document.getElementById('nav-' + name).classList.add('active'); } catch(e) {}
   localStorage.setItem('last_screen', name);
-  if (name === 'ctrlvisao' || name === 'ctrlpagto') ctrlCarregar();
+  if (name === 'ctrlvisao' || name === 'ctrlpagto' || name === 'ctrlprev') ctrlCarregar();
   if (name === 'calccartao') ccIniciar();
   if (name === 'estoque') loadEstoque();
   if (name === 'necessidadecompra') loadNecessidadeCompra();
