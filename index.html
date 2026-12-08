@@ -7311,11 +7311,11 @@ function _prevChave(key, ap) {
 }
 // Calcula a previsão: orçamento confirmado de cada apto (com alterações) x valor de instalação por m²
 function _prevCalc() {
-  // Por apartamento: se existe orçamento confirmado, usa o confirmado mais recente (+ alterações); senão, o orçamento em aberto mais recente
+  // Por apartamento: usa sempre o orçamento ativo (não arquivado) MAIS RECENTE, confirmado ou pendente (+ alterações dele). Os mais antigos são ignorados.
   const ativos = _listaPersAlt().filter(p => String(p.arquivado || '').toLowerCase() !== 'true' && Object.keys(_selecoesOriginais(p)).length);
   const porAp = {}, ts = p => parseInt((String(p.id).match(/_(\d+)_/) || [])[1]) || 0;
   ativos.forEach(p => { const k = String(p.ap), conf = String(p.status) === 'confirmado', at = porAp[k];
-    if (!at || (conf && !at.conf) || (conf === at.conf && ts(p) > at.ts)) porAp[k] = { p, ts: ts(p), conf }; });
+    if (!at || ts(p) > at.ts || (ts(p) === at.ts && conf && !at.conf)) porAp[k] = { p, ts: ts(p), conf }; });
   const esc = _prevEscolhas();
   const aptos = Object.keys(porAp).sort((a, b) => (parseInt(a) - parseInt(b)) || a.localeCompare(b)).map(ap => {
     const p = porAp[ap].p, sel = _selecoesEfetivas(p), linhas = [], semValor = new Set();
