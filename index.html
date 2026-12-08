@@ -3941,7 +3941,7 @@ try { aplicarTema(JSON.parse(localStorage.getItem(TEMA_KEY) || 'null')); } catch
 
 <div id="ctrlprev-screen" class="screen">
   <div class="page-header">
-    <div class="page-header-left"><h1>Previsão de pagamentos</h1><p>Quanto vamos pagar aos azulejistas pelas personalizações já definidas (orçamento confirmado)</p></div>
+    <div class="page-header-left"><h1>Previsão de pagamentos</h1><p>Quanto vamos pagar aos azulejistas pelas personalizações que você marcar como definidas</p></div>
     <div class="header-actions">
       <button class="btn btn-secondary" onclick="ctrlCarregar(true)">↻ Atualizar</button>
       <button class="btn btn-secondary" id="btn-prev-xlsx" onclick="prevExportarExcel()">Exportar Excel</button>
@@ -7302,8 +7302,8 @@ async function ctrlExportarPDF(modo) {
 }
 
 // ===== Previsão de pagamentos (azulejistas) =====
-function _prevExcl() { try { return new Set(JSON.parse(localStorage.getItem('prev_excl') || '[]')); } catch (e) { return new Set(); } }
-function prevToggle(ap, on) { const ex = _prevExcl(); if (on) ex.delete(String(ap)); else ex.add(String(ap)); try { localStorage.setItem('prev_excl', JSON.stringify([...ex])); } catch (e) {} ctrlRenderPrev(); }
+function _prevEscolhas() { try { return JSON.parse(localStorage.getItem('prev_escolha') || '{}') || {}; } catch (e) { return {}; } }
+function prevToggle(ap, on) { const e = _prevEscolhas(); e[String(ap)] = !!on; try { localStorage.setItem('prev_escolha', JSON.stringify(e)); } catch (x) {} ctrlRenderPrev(); }
 function prevDetalhe(ap) { window._prevAberto = window._prevAberto === String(ap) ? '' : String(ap); ctrlRenderPrev(); }
 function _prevChave(key, ap) {
   const r = String(key).startsWith(ap + '-') ? String(key).slice(String(ap).length + 1) : String(key);
@@ -7311,10 +7311,12 @@ function _prevChave(key, ap) {
 }
 // Calcula a previsão: orçamento confirmado de cada apto (com alterações) x valor de instalação por m²
 function _prevCalc() {
-  const conf = _listaPersAlt().filter(p => String(p.status) === 'confirmado' && String(p.arquivado || '').toLowerCase() !== 'true');
-  const porAp = {};
-  conf.forEach(p => { const k = String(p.ap), ts = parseInt((String(p.id).match(/_(\d+)_/) || [])[1]) || 0; if (!porAp[k] || ts > porAp[k].ts) porAp[k] = { p, ts }; });
-  const excl = _prevExcl();
+  // Por apartamento: se existe orçamento confirmado, usa o confirmado mais recente (+ alterações); senão, o orçamento em aberto mais recente
+  const ativos = _listaPersAlt().filter(p => String(p.arquivado || '').toLowerCase() !== 'true' && Object.keys(_selecoesOriginais(p)).length);
+  const porAp = {}, ts = p => parseInt((String(p.id).match(/_(\d+)_/) || [])[1]) || 0;
+  ativos.forEach(p => { const k = String(p.ap), conf = String(p.status) === 'confirmado', at = porAp[k];
+    if (!at || (conf && !at.conf) || (conf === at.conf && ts(p) > at.ts)) porAp[k] = { p, ts: ts(p), conf }; });
+  const esc = _prevEscolhas();
   const aptos = Object.keys(porAp).sort((a, b) => (parseInt(a) - parseInt(b)) || a.localeCompare(b)).map(ap => {
     const p = porAp[ap].p, sel = _selecoesEfetivas(p), linhas = [], semValor = new Set();
     Object.entries(sel).forEach(([key, v]) => {
@@ -7326,7 +7328,7 @@ function _prevCalc() {
     const inst = ctrl.instalacao.filter(i => String(i.apto) === ap && !_cBool(i.arquivado)).map(i => ({ i, r: ctrlResumo(i) }));
     const adit = inst.filter(x => _ctrlEhAditivo(x.i)).reduce((a, x) => a + x.r.total, 0), pago = inst.reduce((a, x) => a + x.r.pago, 0);
     const previsto = linhas.reduce((a, l) => a + l.valor, 0), m2 = linhas.reduce((a, l) => a + l.m2, 0);
-    return { ap, cliente: p.cliente || '', linhas, semValor: [...semValor], m2, previsto, adit, pago, falta: Math.max(0, previsto + adit - pago), incluido: !excl.has(ap) };
+    const conf = porAp[ap].conf; return { ap, cliente: p.cliente || '', conf, linhas, semValor: [...semValor], m2, previsto, adit, pago, falta: Math.max(0, previsto + adit - pago), incluido: ap in esc ? !!esc[ap] : conf };
   });
   const inc = aptos.filter(a => a.incluido), rev = {};
   inc.forEach(a => a.linhas.forEach(l => { const k = l.rev + '|' + l.tamanho + '|' + l.taxa, o = rev[k] = rev[k] || { rev: l.rev, tamanho: l.tamanho, taxa: l.taxa, m2: 0, valor: 0 }; o.m2 += l.m2; o.valor += l.valor; }));
@@ -7342,12 +7344,13 @@ function ctrlRenderPrev() {
   const th = (t, r) => `<th style="text-align:${r ? 'right' : 'left'};padding:8px 12px;font-size:11px;color:var(--text3);text-transform:uppercase">${t}</th>`;
   el.innerHTML = `
     <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px">${card('Previsto de instalação', _cBRL(d.previsto))}${card('Aditivos lançados', _cBRL(d.adit))}${card('Já pago', _cBRL(d.pago), 'var(--accent)')}${card('A pagar', _cBRL(d.falta), 'var(--warn)')}</div>
+    <div style="font-size:12px;color:var(--text2);background:var(--surface2);border-radius:10px;padding:10px 14px;margin-bottom:14px;line-height:1.6"><b>Como ler:</b> <b>Previsto</b> = m² de cada parede escolhida × valor de instalação por m². <b>Aditivos</b> = extras já lançados no Pagamento Instalações. <b>Já pago</b> = o que já foi pago aos instaladores. <b>A pagar</b> = Previsto + Aditivos − Já pago.</div>
     ${d.semValor.length ? `<div style="background:#fff4e5;border:1px solid #f0c987;border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:13px"><b>Atenção:</b> estes revestimentos ainda não têm valor na Tabela de valores e ficaram com R$ 0,00 na previsão: <b>${d.semValor.map(_cEsc).join(', ')}</b>. Preencha em Pagamento Instalações → Tabela de valores.</div>` : ''}
-    <div style="font-size:12px;color:var(--text3);margin-bottom:8px">${d.inc.length} de ${d.aptos.length} apartamentos na previsão · desmarque o que não quiser contar · clique no apartamento para ver as paredes</div>
-    <div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;overflow:hidden;margin-bottom:22px"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:var(--surface2)"><th style="width:34px"></th>${th('Apto')}${th('Cliente')}${th('m²', 1)}${th('Previsto', 1)}${th('Aditivos', 1)}${th('Já pago', 1)}${th('A pagar', 1)}</tr></thead><tbody>
-    ${d.aptos.map(a => `<tr style="border-top:1px solid var(--border);${a.incluido ? '' : 'opacity:.45'}"><td style="padding:8px 12px"><input type="checkbox" ${a.incluido ? 'checked' : ''} onchange="prevToggle('${_cEsc(a.ap)}',this.checked)"></td><td style="padding:8px 12px;cursor:pointer" onclick="prevDetalhe('${_cEsc(a.ap)}')"><b>${_cEsc(a.ap)}</b></td><td style="padding:8px 12px;cursor:pointer" onclick="prevDetalhe('${_cEsc(a.ap)}')">${_cEsc(a.cliente)}${a.semValor.length ? ' <span class="badge badge-warn">sem valor</span>' : ''}</td><td style="padding:8px 12px;text-align:right">${_cM2(a.m2)}</td><td style="padding:8px 12px;text-align:right">${_cBRL(a.previsto)}</td><td style="padding:8px 12px;text-align:right">${a.adit ? _cBRL(a.adit) : '—'}</td><td style="padding:8px 12px;text-align:right">${a.pago ? _cBRL(a.pago) : '—'}</td><td style="padding:8px 12px;text-align:right;font-weight:700">${_cBRL(a.falta)}</td></tr>
-      ${window._prevAberto === a.ap ? `<tr><td></td><td colspan="7" style="padding:4px 12px 14px"><table style="width:100%;border-collapse:collapse;font-size:12px;color:var(--text2)"><tr style="color:var(--text3)"><td>Ambiente</td><td>Parede</td><td>Revestimento</td><td style="text-align:right">m²</td><td style="text-align:right">R$/m²</td><td style="text-align:right">Valor</td></tr>${a.linhas.map(l => `<tr style="border-top:1px dotted var(--border)"><td>${_cEsc(l.local)}</td><td>${_cEsc(l.parede)}</td><td>${_cEsc(l.rev)} ${_cEsc(l.tamanho)}</td><td style="text-align:right">${_cM2(l.m2)}</td><td style="text-align:right">${l.taxa ? _cBRL(l.taxa) : '<span style="color:var(--warn)">sem valor</span>'}</td><td style="text-align:right">${_cBRL(l.valor)}</td></tr>`).join('')}</table></td></tr>` : ''}`).join('')}
-    <tr style="border-top:2px solid var(--text1,#222);background:var(--surface2);font-weight:700"><td></td><td colspan="2" style="padding:10px 12px">TOTAL</td><td style="padding:10px 12px;text-align:right">${_cM2(d.m2)}</td><td style="padding:10px 12px;text-align:right">${_cBRL(d.previsto)}</td><td style="padding:10px 12px;text-align:right">${_cBRL(d.adit)}</td><td style="padding:10px 12px;text-align:right">${_cBRL(d.pago)}</td><td style="padding:10px 12px;text-align:right">${_cBRL(d.falta)}</td></tr></tbody></table></div>
+    <div style="font-size:12px;color:var(--text3);margin-bottom:8px"><b>${d.inc.length} de ${d.aptos.length}</b> apartamentos na previsão. Marque a caixinha dos apartamentos que estão com a personalização definida. Os que já têm orçamento confirmado vêm marcados, os pendentes vêm desmarcados. Clique no apartamento para ver as paredes.</div>
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;overflow:hidden;margin-bottom:22px"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:var(--surface2)"><th style="width:34px"></th>${th('Apto')}${th('Cliente')}${th('Orçamento')}${th('m²', 1)}${th('Previsto', 1)}${th('Aditivos', 1)}${th('Já pago', 1)}${th('A pagar', 1)}</tr></thead><tbody>
+    ${d.aptos.map(a => `<tr style="border-top:1px solid var(--border);${a.incluido ? '' : 'opacity:.45'}"><td style="padding:8px 12px"><input type="checkbox" ${a.incluido ? 'checked' : ''} onchange="prevToggle('${_cEsc(a.ap)}',this.checked)"></td><td style="padding:8px 12px;cursor:pointer" onclick="prevDetalhe('${_cEsc(a.ap)}')"><b>${_cEsc(a.ap)}</b></td><td style="padding:8px 12px;cursor:pointer" onclick="prevDetalhe('${_cEsc(a.ap)}')">${_cEsc(a.cliente)}${a.semValor.length ? ' <span class="badge badge-warn">sem valor</span>' : ''}</td><td style="padding:8px 12px">${a.conf ? '<span class="badge badge-green">Confirmado</span>' : '<span class="badge badge-info">Pendente</span>'}</td><td style="padding:8px 12px;text-align:right">${_cM2(a.m2)}</td><td style="padding:8px 12px;text-align:right">${_cBRL(a.previsto)}</td><td style="padding:8px 12px;text-align:right">${a.adit ? _cBRL(a.adit) : '—'}</td><td style="padding:8px 12px;text-align:right">${a.pago ? _cBRL(a.pago) : '—'}</td><td style="padding:8px 12px;text-align:right;font-weight:700">${_cBRL(a.falta)}</td></tr>
+      ${window._prevAberto === a.ap ? `<tr><td></td><td colspan="8" style="padding:4px 12px 14px"><table style="width:100%;border-collapse:collapse;font-size:12px;color:var(--text2)"><tr style="color:var(--text3)"><td>Ambiente</td><td>Parede</td><td>Revestimento</td><td style="text-align:right">m²</td><td style="text-align:right">R$/m²</td><td style="text-align:right">Valor</td></tr>${a.linhas.map(l => `<tr style="border-top:1px dotted var(--border)"><td>${_cEsc(l.local)}</td><td>${_cEsc(l.parede)}</td><td>${_cEsc(l.rev)} ${_cEsc(l.tamanho)}</td><td style="text-align:right">${_cM2(l.m2)}</td><td style="text-align:right">${l.taxa ? _cBRL(l.taxa) : '<span style="color:var(--warn)">sem valor</span>'}</td><td style="text-align:right">${_cBRL(l.valor)}</td></tr>`).join('')}</table></td></tr>` : ''}`).join('')}
+    <tr style="border-top:2px solid var(--text1,#222);background:var(--surface2);font-weight:700"><td></td><td colspan="3" style="padding:10px 12px">TOTAL</td><td style="padding:10px 12px;text-align:right">${_cM2(d.m2)}</td><td style="padding:10px 12px;text-align:right">${_cBRL(d.previsto)}</td><td style="padding:10px 12px;text-align:right">${_cBRL(d.adit)}</td><td style="padding:10px 12px;text-align:right">${_cBRL(d.pago)}</td><td style="padding:10px 12px;text-align:right">${_cBRL(d.falta)}</td></tr></tbody></table></div>
     <div style="font-size:14px;font-weight:700;margin-bottom:8px">Por revestimento</div>
     <div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;overflow:hidden"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:var(--surface2)">${th('Revestimento')}${th('m²', 1)}${th('R$/m²', 1)}${th('Valor', 1)}</tr></thead><tbody>
     ${d.porRev.map(r => `<tr style="border-top:1px solid var(--border)"><td style="padding:8px 12px">${_cEsc(r.rev)} ${_cEsc(r.tamanho)}</td><td style="padding:8px 12px;text-align:right">${_cM2(r.m2)}</td><td style="padding:8px 12px;text-align:right">${r.taxa ? _cBRL(r.taxa) : '<span style="color:var(--warn)">sem valor</span>'}</td><td style="padding:8px 12px;text-align:right;font-weight:600">${_cBRL(r.valor)}</td></tr>`).join('')}</tbody></table></div>`;
@@ -7356,10 +7359,10 @@ async function prevExportarExcel() {
   const d = _prevCalc(); if (!d.inc.length) { showToast('Nenhum apartamento marcado na previsão', 'error'); return; }
   if (!window.XLSX) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
   const r2 = v => Math.round(v * 100) / 100, wb = XLSX.utils.book_new();
-  const resumo = [['Previsão de pagamentos · Azulejistas · Essence Residence'], ['Posição em ' + _cHoje()], [], ['Apto', 'Cliente', 'm²', 'Previsto (R$)', 'Aditivos (R$)', 'Já pago (R$)', 'A pagar (R$)']];
-  d.inc.forEach(a => resumo.push([a.ap, a.cliente, r2(a.m2), r2(a.previsto), r2(a.adit), r2(a.pago), r2(a.falta)]));
-  resumo.push([], ['TOTAL', '', r2(d.m2), r2(d.previsto), r2(d.adit), r2(d.pago), r2(d.falta)]);
-  const ws1 = XLSX.utils.aoa_to_sheet(resumo); ws1['!cols'] = [{ wch: 8 }, { wch: 34 }, { wch: 10 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 16 }]; XLSX.utils.book_append_sheet(wb, ws1, 'Resumo');
+  const resumo = [['Previsão de pagamentos · Azulejistas · Essence Residence'], ['Posição em ' + _cHoje()], ['Previsto = m² de cada parede × valor de instalação por m². A pagar = Previsto + Aditivos − Já pago.'], [], ['Apto', 'Cliente', 'Orçamento', 'm²', 'Previsto (R$)', 'Aditivos (R$)', 'Já pago (R$)', 'A pagar (R$)']];
+  d.inc.forEach(a => resumo.push([a.ap, a.cliente, a.conf ? 'Confirmado' : 'Pendente', r2(a.m2), r2(a.previsto), r2(a.adit), r2(a.pago), r2(a.falta)]));
+  resumo.push([], ['TOTAL', '', '', r2(d.m2), r2(d.previsto), r2(d.adit), r2(d.pago), r2(d.falta)]);
+  const ws1 = XLSX.utils.aoa_to_sheet(resumo); ws1['!cols'] = [{ wch: 8 }, { wch: 34 }, { wch: 13 }, { wch: 10 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 16 }]; XLSX.utils.book_append_sheet(wb, ws1, 'Resumo');
   const det = [['Apto', 'Cliente', 'Ambiente', 'Parede', 'Revestimento', 'Tamanho', 'm²', 'R$/m²', 'Valor (R$)']];
   d.inc.forEach(a => a.linhas.forEach(l => det.push([a.ap, a.cliente, l.local, l.parede, l.rev, l.tamanho, r2(l.m2), r2(l.taxa), r2(l.valor)])));
   const ws2 = XLSX.utils.aoa_to_sheet(det); ws2['!cols'] = [{ wch: 8 }, { wch: 30 }, { wch: 22 }, { wch: 22 }, { wch: 30 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 14 }]; XLSX.utils.book_append_sheet(wb, ws2, 'Por apartamento');
