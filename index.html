@@ -6995,6 +6995,8 @@ async function ctrlCarregar(forcar) {
   }
   try { await _prevMigrar(); } catch (e) {}
   ctrlRenderVisao(); ctrlRenderLista(); ctrlRenderPrev();
+  // A previsão precisa dos orçamentos/alterações ATUAIS da planilha (o espelho do GitHub fica atrás)
+  _prevAtualizarDados(!!forcar).then(() => ctrlRenderPrev());
 }
 
 // Resumo de uma instalação: quanto cada pessoa recebe, quanto já recebeu, status
@@ -7304,6 +7306,24 @@ async function ctrlExportarPDF(modo) {
 }
 
 // ===== Previsão de pagamentos (azulejistas) =====
+// Orçamentos, alterações e revestimentos lidos direto da planilha (sem o espelho do GitHub, que atrasa)
+let _prevDadosEm = 0, _prevAtualizando = null;
+function _prevAtualizarDados(forcar) {
+  if (!forcar && Date.now() - _prevDadosEm < 60000) return Promise.resolve();
+  if (_prevAtualizando) return _prevAtualizando;
+  _prevAtualizando = (async () => {
+    try {
+      const d = await lerDados('direto');
+      if (d.revestimentos) dadosRevestimentos = d.revestimentos;
+      if (d.paredes) dadosParedes = d.paredes;
+      if (d.personalizar) dadosPersonalizar = d.personalizar;
+      if (Array.isArray(d.personalizarAlteracoes)) { const locais = (dadosAlteracoes || []).filter(l => l._local && !d.personalizarAlteracoes.some(c => String(c.id) === String(l.id))); dadosAlteracoes = d.personalizarAlteracoes.concat(locais); }
+      _prevDadosEm = Date.now();
+    } catch (e) { showToast('Não consegui atualizar os orçamentos agora; a previsão pode estar desatualizada.', 'error'); }
+    _prevAtualizando = null;
+  })();
+  return _prevAtualizando;
+}
 // Escolhas da previsão ficam salvas na planilha (aba Previsao_Pagamentos), valem em qualquer aparelho.
 // tipo 'incluir': apto marcado como definido (valor sim/nao) · tipo 'parede': parede já paga fora do sistema (valor sim/nao)
 function _prevRecs() { return ctrl.previsao || []; }
@@ -7391,6 +7411,7 @@ function ctrlRenderPrev() {
   const card = (l, v, c) => `<div style="flex:1;min-width:150px;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px 16px"><div style="font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px">${l}</div><div style="font-size:20px;font-weight:700;margin-top:4px;${c ? 'color:' + c : ''}">${v}</div></div>`;
   const th = (t, r) => `<th style="text-align:${r ? 'right' : 'left'};padding:8px 12px;font-size:11px;color:var(--text3);text-transform:uppercase">${t}</th>`;
   el.innerHTML = `
+    <div style="font-size:11px;color:var(--text3);margin-bottom:8px">${_prevDadosEm ? 'Orçamentos e alterações lidos da planilha às ' + new Date(_prevDadosEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + '.' : 'Atualizando orçamentos e alterações da planilha…'} <a href="#" onclick="_prevAtualizarDados(true).then(ctrlRenderPrev);return false">atualizar agora</a></div>
     <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px">${card('Ainda a pagar', _cBRL(d.falta), 'var(--warn)')}${card('Previsto de instalação', _cBRL(d.previsto))}${card('Aditivos lançados', _cBRL(d.adit))}${card('Já pago (descontado)', _cBRL(d.pago), 'var(--accent)')}</div>
     <div style="font-size:12px;color:var(--text2);background:var(--surface2);border-radius:10px;padding:10px 14px;margin-bottom:14px;line-height:1.6"><b>Como ler:</b> <b>Previsto</b> = m² de cada parede escolhida × valor de instalação por m². <b>Aditivos</b> = extras já lançados no Pagamento Instalações. <b>Já pago</b> = o que já recebeu baixa em Pagamento Instalações (apartamentos anteriores incluídos). <b>A pagar</b> = o que ainda falta pagar = (Previsto − já pago da instalação) + (Aditivos − já pago dos aditivos). Apartamento já quitado fica com R$ 0,00. <b>Pago por fora</b> = valor das paredes que você marcou como já pagas fora do sistema (por exemplo, instalação excluída do controle). Clique no apartamento para marcar as paredes: elas entram no Já pago e saem do A pagar. Tudo fica salvo na planilha.</div>
     ${d.semValor.length ? `<div style="background:#fff4e5;border:1px solid #f0c987;border-radius:10px;padding:12px 16px;margin-bottom:16px;font-size:13px"><b>Atenção:</b> estes revestimentos ainda não têm valor na Tabela de valores e ficaram com R$ 0,00 na previsão: <b>${d.semValor.map(_cEsc).join(', ')}</b>. Preencha em Pagamento Instalações → Tabela de valores.</div>` : ''}
