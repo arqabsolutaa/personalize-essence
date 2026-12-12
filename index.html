@@ -2677,7 +2677,12 @@ body.mobile-mode .page-header{padding:14px 16px 12px;flex-wrap:wrap;gap:8px;posi
 body.mobile-mode .page-header-left h1{font-size:16px}
 body.mobile-mode .page-header-left p{font-size:11px}
 body.mobile-mode .page-content{padding:12px 16px}
-body.mobile-mode .stats-row{grid-template-columns:1fr 1fr;gap:8px}
+body.mobile-mode .stats-row{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px}
+body.mobile-mode .stat-card{min-width:0}
+body.mobile-mode .stat-label,body.mobile-mode .stat-value{overflow-wrap:break-word}
+/* Linhas de 2/3/4 colunas escritas direto no HTML (sem classe) também precisam empilhar no celular */
+body.mobile-mode .page-content>div[style*="grid-template-columns"]:not(.stats-row){grid-template-columns:1fr!important}
+body.mobile-mode .page-content>div[style*="grid-template-columns"]:not(.stats-row)>div{min-width:0}
 body.mobile-mode .stat-value{font-size:18px}
 body.mobile-mode .table-wrap{overflow-x:auto}
 body.mobile-mode table{font-size:11px;min-width:500px}
