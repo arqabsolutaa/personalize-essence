@@ -7104,6 +7104,15 @@ function ctrlRenderVisao() {
 }
 
 const _ctrlEhAditivo = i => _cJson(i.itens, []).some(x => x && x.aditivo);
+// Controla quais cards de instalação estão abertos (mostrando os detalhes) — fechados por padrão.
+let _ctrlAbertos = new Set();
+function ctrlToggleCard(key) {
+  if (_ctrlAbertos.has(key)) _ctrlAbertos.delete(key); else _ctrlAbertos.add(key);
+  const body = document.getElementById('ctrl-card-body-' + key);
+  const seta = document.getElementById('ctrl-card-seta-' + key);
+  if (body) body.style.display = _ctrlAbertos.has(key) ? 'block' : 'none';
+  if (seta) seta.textContent = _ctrlAbertos.has(key) ? '▲' : '▼';
+}
 let _caApto = '', _caEdit = null, _caPessoas = [];
 function caRenderPessoas() {
   const nomes = ctrl.instalador.filter(x => String(x.ativo).toLowerCase() !== 'false').map(x => x.nome);
@@ -7191,13 +7200,17 @@ function ctrlRenderLista() {
     const tot = (rs ? rs.total : 0) + ras.reduce((x, y) => x + y.r.total, 0), pago = (rs ? rs.pago : 0) + ras.reduce((x, y) => x + y.r.pago, 0), falta = (rs ? rs.falta : 0) + ras.reduce((x, y) => x + y.r.falta, 0);
     const status = tot > 0 && falta < 0.005 ? 'pago' : pago > 0.005 ? 'parcial' : 'apagar';
     const cliente = (g.base || adits[0] || {}).cliente || '—';
+    const key = _cEsc(String(g.apto) + '_' + (g.arq ? '1' : '0')).replace(/[^a-zA-Z0-9_]/g, '');
+    const aberto = _ctrlAbertos.has(key);
     return `<div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;margin-bottom:14px;overflow:hidden;${g.arq ? 'opacity:.65' : ''}">
-      <div style="padding:14px 18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;background:var(--surface2)">
+      <div style="padding:14px 18px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;background:var(--surface2);cursor:pointer" onclick="ctrlToggleCard('${key}')">
         <div><b style="font-size:15px">Apto ${_cEsc(g.apto)}</b> <span style="color:var(--text3);font-size:12px">· ${_cEsc(cliente)}${rs ? ' · ' + _cM2(rs.m2) + ' m²' : ''}</span> <span style="margin-left:8px">${_cBadge(status)}</span>${g.arq ? ' <span class="badge badge-warn">Arquivado</span>' : ''}</div>
-        <div style="font-size:13px">Total <b>${_cBRL(tot)}</b> · Pago <b style="color:var(--accent)">${_cBRL(pago)}</b> · Falta <b style="color:var(--warn)">${_cBRL(falta)}</b></div></div>
-      ${g.base ? _ctrlBloco(g.base, rs, false, g.arq, true) : ''}
-      ${ras.map(x => _ctrlBloco(x.a, x.r, true, g.arq, false)).join('')}
-      ${g.base ? '' : `<div style="padding:10px 18px;border-top:1px solid var(--border);text-align:right"><button class="btn btn-secondary" style="font-size:11px;padding:4px 10px" onclick="ctrlAbrirAditivo('${_cEsc(g.apto)}')">+ Aditivo</button></div>`}
+        <div style="font-size:13px;display:flex;align-items:center;gap:10px">Total <b>${_cBRL(tot)}</b> · Pago <b style="color:var(--accent)">${_cBRL(pago)}</b> · Falta <b style="color:var(--warn)">${_cBRL(falta)}</b> <span id="ctrl-card-seta-${key}" style="color:var(--text3);font-size:11px">${aberto ? '▲' : '▼'}</span></div></div>
+      <div id="ctrl-card-body-${key}" style="display:${aberto ? 'block' : 'none'}">
+        ${g.base ? _ctrlBloco(g.base, rs, false, g.arq, true) : ''}
+        ${ras.map(x => _ctrlBloco(x.a, x.r, true, g.arq, false)).join('')}
+        ${g.base ? '' : `<div style="padding:10px 18px;border-top:1px solid var(--border);text-align:right"><button class="btn btn-secondary" style="font-size:11px;padding:4px 10px" onclick="ctrlAbrirAditivo('${_cEsc(g.apto)}')">+ Aditivo</button></div>`}
+      </div>
     </div>`;
   }).join('');
 }
