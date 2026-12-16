@@ -15909,7 +15909,7 @@ function atualizarClienteMetais() {
 }
 
 function adicionarItemMetais() {
-  metaisItens.push({ nome: '', valor: 0, imagem: '' });
+  metaisItens.push({ nome: '', valor: 0, imagem: '', quantidade: '' });
   renderItensMetais();
 }
 
@@ -15960,8 +15960,8 @@ async function _metaisImagemParaPdf(url) {
 }
 
 function atualizarItemMetais(idx, campo, valor) {
-  metaisItens[idx][campo] = campo === 'valor' ? (parseFloat(valor)||0) : valor;
-  if (campo === 'valor') recalcularTotalMetais();
+  metaisItens[idx][campo] = campo === 'valor' ? (parseFloat(valor)||0) : (campo === 'quantidade' ? valor.replace(/[^0-9]/g,'') : valor);
+  if (campo === 'valor' || campo === 'quantidade') recalcularTotalMetais();
   if (campo === 'imagem') {
     const th = document.getElementById('metais-thumb-' + idx);
     if (th) { const u = _metaisUrlImagem(valor); th.style.display = u ? '' : 'none'; if (u) th.src = u; }
@@ -15974,6 +15974,7 @@ function renderItensMetais() {
     <div style="border:1px solid var(--border);border-radius:var(--radius-sm);padding:8px;display:flex;flex-direction:column;gap:6px">
       <div style="display:flex;gap:8px;align-items:center">
         <input class="form-control" placeholder="Nome do item (ex: Torneira Deca Lift)" value="${_escAttrMetais(it.nome)}" oninput="atualizarItemMetais(${idx},'nome',this.value)" style="flex:2">
+        <input class="form-control" type="number" min="1" step="1" placeholder="Qtd" title="Quantidade (opcional — padrão 1)" value="${it.quantidade||''}" oninput="atualizarItemMetais(${idx},'quantidade',this.value)" style="width:64px">
         <input class="form-control" type="number" step="0.01" placeholder="Valor" value="${it.valor||''}" oninput="atualizarItemMetais(${idx},'valor',this.value)" style="flex:1">
         <button onclick="removerItemMetais(${idx})" style="background:none;border:none;cursor:pointer;color:var(--text3);font-size:18px">×</button>
       </div>
@@ -15987,7 +15988,7 @@ function renderItensMetais() {
 }
 
 function recalcularTotalMetais() {
-  const total = metaisItens.reduce((s,it) => s + (parseFloat(it.valor)||0), 0);
+  const total = metaisItens.reduce((s,it) => s + (parseFloat(it.valor)||0) * (parseInt(it.quantidade)||1), 0);
   document.getElementById('metais-total').textContent = 'R$ ' + total.toFixed(2);
 }
 
@@ -16043,9 +16044,10 @@ async function _gerarPDFMetaisInterno(ap, cliente, itens, pagamento) {
 
     let total = 0, alt = false;
     itens.forEach((it, itIdx) => {
-      const preco = parseFloat(it.valor) || 0;
+      const qtd = parseInt(it.quantidade) || 1;
+      const preco = (parseFloat(it.valor) || 0) * qtd;
       total += preco;
-      const nome = it.nome || '—';
+      const nome = (it.nome || '—') + (qtd > 1 ? '  (Qtd: ' + qtd + ')' : '');
       const img = imgs[itIdx];
       const BOX = 28; // lado da caixa da imagem (mm)
       const xTexto = img ? 8 + BOX + 6 : 8;
