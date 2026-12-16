@@ -544,7 +544,7 @@ async function excluirRomaneio(id) {
 
 // ===================== MARMORARIA =====================
 let dadosMarmoraria = [], dadosBancadas = [], marmSelecoes = [], marmApAtual = '';
-let dadosMetais = [], metaisItens = [], metaisApAtual = '', metaisPdfOriginalUrl = '';
+let dadosMetais = [], metaisItens = [], metaisApAtual = '', metaisPdfOriginalUrl = '', metaisEditandoId = null;
 let dadosCivil = [], dadosArCondicionado = [], arCondicionadoValorPonto = 0;
 let _editandoCivilId = null, _editandoACId = null;
 let dadosMarmCatalogo = [];
@@ -5073,7 +5073,7 @@ try { aplicarTema(JSON.parse(localStorage.getItem(TEMA_KEY) || 'null')); } catch
 <div id="modal-metais" class="modal-overlay">
   <div class="modal">
     <div class="modal-header">
-      <h2>Cotação de Metais</h2>
+      <h2 id="metais-modal-titulo">Cotação de Metais</h2>
       <button class="modal-close" onclick="fecharModal('modal-metais')">&times;</button>
     </div>
     <div class="modal-body">
@@ -15828,6 +15828,7 @@ function renderMetais() {
           ${p.pdf_original_url ? `<a href="${p.pdf_original_url}" target="_blank" class="btn btn-secondary" style="font-size:11px;padding:4px 10px">PDF original</a>` : ''}
           ${_confRenderBotao('metais', p.id)}
           <button class="btn btn-secondary" style="font-size:11px;padding:4px 10px" onclick="gerarPDFMetaisId('${p.id}')">Gerar PDF</button>
+          <button class="btn btn-secondary" style="font-size:11px;padding:4px 10px" onclick="editarMetais('${p.id}')">Editar</button>
           <button class="btn btn-secondary" style="font-size:11px;padding:4px 10px" onclick="abrirOutraCondModulo('metais','${p.id}')">Outra condição</button>
           <button class="btn btn-danger" style="font-size:11px;padding:4px 10px" onclick="excluirMetais('${p.id}')">Excluir</button>
         </div>
@@ -15836,12 +15837,7 @@ function renderMetais() {
   }).join('');
 }
 
-function abrirModalMetais() {
-  metaisItens = [];
-  metaisApAtual = '';
-  metaisPdfOriginalUrl = '';
-  document.getElementById('metais-pdf-input').value = '';
-  document.getElementById('metais-pdf-status').textContent = '';
+function _preencherSelectApMetais() {
   const sel = document.getElementById('metais-ap-select');
   sel.innerHTML = '<option value="">— Selecione —</option>' +
     [...new Set(dadosParedes.map(p => p.apartamento))].sort((a,b) => Number(a)-Number(b))
@@ -15849,11 +15845,46 @@ function abrirModalMetais() {
       const cli = {cliente:_clienteDoAp(ap)}.cliente || '';
       return `<option value="${ap}">Apto ${ap} - ${cli}</option>`;
     }).join('');
+}
+
+function abrirModalMetais() {
+  metaisEditandoId = null;
+  document.getElementById('metais-modal-titulo').textContent = 'Cotação de Metais';
+  metaisItens = [];
+  metaisApAtual = '';
+  metaisPdfOriginalUrl = '';
+  document.getElementById('metais-pdf-input').value = '';
+  document.getElementById('metais-pdf-status').textContent = '';
+  _preencherSelectApMetais();
   document.getElementById('metais-cliente-card').style.display = 'none';
   adicionarItemMetais();
   adicionarItemMetais();
   abrirModal('modal-metais');
+  _wireMetaisPdfInput();
+}
 
+function editarMetais(id) {
+  const item = dadosMetais.find(p => p.id === id);
+  if (!item) { showToast('Cotação não encontrada', 'error'); return; }
+  let itens = [];
+  try { itens = typeof item.itens === 'string' ? JSON.parse(item.itens||'[]') : (item.itens||[]); } catch(e) {}
+  metaisEditandoId = id;
+  document.getElementById('metais-modal-titulo').textContent = 'Editar Cotação de Metais — Apto ' + item.ap;
+  metaisItens = itens.length ? itens.map(it => ({ nome: it.nome||'', valor: parseFloat(it.valor)||0, imagem: it.imagem||'', quantidade: it.quantidade||'' })) : [];
+  metaisApAtual = item.ap || '';
+  metaisPdfOriginalUrl = item.pdf_original_url || '';
+  document.getElementById('metais-pdf-input').value = '';
+  document.getElementById('metais-pdf-status').textContent = metaisPdfOriginalUrl ? 'Já tem um PDF original anexado — escolha outro arquivo só se quiser trocar.' : '';
+  _preencherSelectApMetais();
+  document.getElementById('metais-ap-select').value = metaisApAtual;
+  atualizarClienteMetais();
+  if (!metaisItens.length) adicionarItemMetais();
+  renderItensMetais();
+  abrirModal('modal-metais');
+  _wireMetaisPdfInput();
+}
+
+function _wireMetaisPdfInput() {
   document.getElementById('metais-pdf-input').onchange = async function() {
     const file = this.files[0];
     if (!file) return;
@@ -15998,8 +16029,13 @@ async function salvarMetais(gerarPdf) {
   if (!itensValidos.length) { showToast('Adicione pelo menos um item com nome', 'error'); return; }
   const cliente = {cliente:_clienteDoAp(metaisApAtual)}.cliente || '';
   try {
-    await apiPost('addMetaisPersonalizar', { ap: metaisApAtual, cliente, itens: itensValidos, pdfOriginalUrl: metaisPdfOriginalUrl });
-    showToast('Cotação de metais salva!', 'success');
+    if (metaisEditandoId) {
+      await apiPost('updateMetaisPersonalizar', { id: metaisEditandoId, ap: metaisApAtual, cliente, itens: itensValidos, pdfOriginalUrl: metaisPdfOriginalUrl });
+      showToast('Cotação de metais atualizada!', 'success');
+    } else {
+      await apiPost('addMetaisPersonalizar', { ap: metaisApAtual, cliente, itens: itensValidos, pdfOriginalUrl: metaisPdfOriginalUrl });
+      showToast('Cotação de metais salva!', 'success');
+    }
     if (gerarPdf) {
       await _gerarPDFMetaisInterno(metaisApAtual, cliente, itensValidos);
     }
