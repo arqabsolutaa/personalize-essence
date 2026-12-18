@@ -8364,11 +8364,11 @@ function abrirModalRevisarMarcacoes() {
 }
 
 function _iconeMarcadorMapa(tipo) {
-  const cor = tipo === 'deposito' ? '#3a6b4a' : '#18181b';
+  const cor = '#3a6b4a';
   if (tipo === 'deposito') {
-  return `<svg viewBox="0 0 24 24" width="16" height="16"><path d="M3 8l9-4 9 4-9 4-9-4z" fill="${cor}" stroke="#fff" stroke-width="1"/><path d="M3 8v8l9 4V12L3 8z" fill="${cor}" stroke="#fff" stroke-width="1"/><path d="M21 8v8l-9 4V12l9-4z" fill="${cor}" stroke="#fff" stroke-width="1"/></svg>`;
+    return `<svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="11" fill="${cor}"/><g transform="translate(3.3,3.3) scale(0.78)"><path d="M11 0 L22 5 L11 10 L0 5 Z" fill="#fff"/><path d="M0 5 V17 L11 22 V10 Z" fill="#fff" fill-opacity="0.85"/><path d="M22 5 V17 L11 22 V10 Z" fill="#fff" fill-opacity="0.65"/></g></svg>`;
   }
-  return `<svg viewBox="0 0 24 24" width="26" height="26"><rect x="3" y="10" width="18" height="7" rx="2" fill="${cor}" stroke="#fff" stroke-width="1"/><path d="M5 10l2-4a2 2 0 012-1h6a2 2 0 012 1l2 4" fill="${cor}" stroke="#fff" stroke-width="1"/><circle cx="7.5" cy="17" r="1.8" fill="#fff" stroke="${cor}" stroke-width="1"/><circle cx="16.5" cy="17" r="1.8" fill="#fff" stroke="${cor}" stroke-width="1"/></svg>`;
+  return `<svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="11" fill="${cor}"/><g transform="translate(3,5.2) scale(0.62)"><path d="M2 14 L4 7 Q5 4 9 4 H21 Q25 4 26 7 L28 14 Q30 15 30 17 V20 Q30 22 28 22 H2 Q0 22 0 20 V17 Q0 15 2 14 Z" fill="#fff"/><path d="M8 13 L10 6 H20 L22 13 Z" fill="${cor}"/><circle cx="7" cy="22" r="3" fill="#fff"/><circle cx="23" cy="22" r="3" fill="#fff"/></g></svg>`;
 }
 
 // ---- Zoom (rolagem do mouse) e arrastar (clicar e segurar) nas plantas ----
@@ -8508,18 +8508,18 @@ function renderMapaGeral() {
   const depsMarcados = itensSubsolo.filter(c => c.tipo === 'deposito' && _itemMarcado('deposito', c.numero));
 
   const pinsDiv = document.getElementById('mapageral-pins');
-  const CARRO_SVG = (cor) => `<svg viewBox="0 0 24 24" width="30" height="30" style="filter:drop-shadow(0 1px 2px rgba(0,0,0,0.4))"><rect x="3" y="10" width="18" height="7" rx="2" fill="${cor}" stroke="#fff" stroke-width="1"/><path d="M5 10l2-4a2 2 0 012-1h6a2 2 0 012 1l2 4" fill="${cor}" stroke="#fff" stroke-width="1"/><circle cx="7.5" cy="17" r="1.8" fill="#fff" stroke="${cor}" stroke-width="1"/><circle cx="16.5" cy="17" r="1.8" fill="#fff" stroke="${cor}" stroke-width="1"/></svg>`;
-  const CAIXA_SVG = (cor) => `<svg viewBox="0 0 24 24" width="18" height="18" style="filter:drop-shadow(0 1px 2px rgba(0,0,0,0.4))"><path d="M3 8l9-4 9 4-9 4-9-4z" fill="${cor}" stroke="#fff" stroke-width="1"/><path d="M3 8v8l9 4V12L3 8z" fill="${cor}" stroke="#fff" stroke-width="1"/><path d="M21 8v8l-9 4V12l9-4z" fill="${cor}" stroke="#fff" stroke-width="1"/></svg>`;
+  const CARRO_SVG = (cor) => `<svg viewBox="0 0 24 24" width="20" height="20" style="filter:drop-shadow(0 1px 2px rgba(0,0,0,0.35))"><circle cx="12" cy="12" r="11" fill="${cor}"/><g transform="translate(3,5.2) scale(0.62)"><path d="M2 14 L4 7 Q5 4 9 4 H21 Q25 4 26 7 L28 14 Q30 15 30 17 V20 Q30 22 28 22 H2 Q0 22 0 20 V17 Q0 15 2 14 Z" fill="#fff"/><path d="M8 13 L10 6 H20 L22 13 Z" fill="${cor}"/><circle cx="7" cy="22" r="3" fill="#fff"/><circle cx="23" cy="22" r="3" fill="#fff"/></g></svg>`;
+  const CAIXA_SVG = (cor) => `<svg viewBox="0 0 24 24" width="20" height="20" style="filter:drop-shadow(0 1px 2px rgba(0,0,0,0.35))"><circle cx="12" cy="12" r="11" fill="${cor}"/><g transform="translate(3.3,3.3) scale(0.78)"><path d="M11 0 L22 5 L11 10 L0 5 Z" fill="#fff"/><path d="M0 5 V17 L11 22 V10 Z" fill="#fff" fill-opacity="0.85"/><path d="M22 5 V17 L11 22 V10 Z" fill="#fff" fill-opacity="0.65"/></g></svg>`;
   const fmtPin = (item, cor) => {
     const vinc = _vinculoDoItem(item);
     const apLabel = vinc ? vinc.ap : '—';
     const icone = item.tipo === 'vaga' ? CARRO_SVG(cor) : CAIXA_SVG(cor);
     return `<div title="${item.tipo === 'vaga' ? 'Vaga' : 'Depósito'} ${item.numero} — Apto ${apLabel}" style="position:absolute;left:${item.posicao_x}%;top:${item.posicao_y}%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;pointer-events:auto">
       ${icone}
-      <span style="font-size:9px;font-weight:700;color:#fff;background:${cor};padding:0 4px;border-radius:4px;border:1px solid #fff;margin-top:-2px">${apLabel}</span>
+      <span style="font-size:8px;font-weight:700;color:#fff;background:${cor};padding:0 3px;border-radius:3px;border:1px solid #fff;margin-top:-2px">${apLabel}</span>
     </div>`;
   };
-  pinsDiv.innerHTML = vagasMarcadas.map(v => fmtPin(v, '#18181b')).join('') + depsMarcados.map(d => fmtPin(d, '#3a6b4a')).join('');
+  pinsDiv.innerHTML = vagasMarcadas.map(v => fmtPin(v, '#3a6b4a')).join('') + depsMarcados.map(d => fmtPin(d, '#3a6b4a')).join('');
 
   const listaItem = (item) => {
     const vinc = _vinculoDoItem(item);
